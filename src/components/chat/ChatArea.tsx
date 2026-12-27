@@ -70,7 +70,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   } = useChatStore();
   const { user, profile } = useAuthStore();
   const { sendOnEnter, sendSoundEnabled } = useSettingsStore();
-  const { isUserOnline } = usePresenceStore();
+  const { isUserOnline, getLastSeen } = usePresenceStore();
 
   const [editContent, setEditContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -175,7 +175,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
         if (!error && data) {
           const isGod =
-            profile?.username?.toLowerCase() === 'stasochec' || profile?.role === 'owner';
+            profile?.role === 'owner';
           const visible = data.filter((item) => {
             const prof = (item as unknown as { profiles: Profile }).profiles;
             if (!prof) return true;
@@ -610,8 +610,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const isOwnerOrMod =
     profile?.role === 'owner' ||
-    profile?.role === 'moderator' ||
-    profile?.username?.toLowerCase() === 'stasochec';
+    profile?.role === 'moderator';
 
   const sampleEmojis = ['🔥', '⚡', '👑', '🛡️', '🚀', '🧡', '👍', '👌', '😎', '🎉', '💨', '✨'];
 
@@ -692,7 +691,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   isUserOnline(activeChat.other_user, profile) ? (
                     <span className="text-emerald-500 font-semibold">в сети</span>
                   ) : (
-                    formatLastSeen(activeChat.other_user.last_seen)
+                    formatLastSeen(getLastSeen(activeChat.other_user))
                   )
                 ) : (
                   `${groupMemberCount !== null ? groupMemberCount : 1} ${

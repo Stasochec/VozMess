@@ -38,7 +38,7 @@ GRANT EXECUTE ON FUNCTION public.mark_chat_read_through(UUID, UUID) TO authentic
 CREATE OR REPLACE FUNCTION public.create_or_get_direct_chat(p_target_user_id UUID)
 RETURNS UUID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
-AS $
+AS $$
 DECLARE
   v_chat_id UUID;
   v_user_id UUID := auth.uid();
@@ -71,14 +71,14 @@ BEGIN
   VALUES (v_chat_id, v_user_id, 'owner'), (v_chat_id, p_target_user_id, 'member');
   RETURN v_chat_id;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.create_or_get_direct_chat(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_or_get_direct_chat(UUID) TO authenticated;
 
 -- Typing events use a shared private topic for each chat.
 -- Membership is verified by Realtime when joining the topic.
-ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+-- Realtime messages already has RLS enabled in managed Supabase.
 DROP POLICY IF EXISTS "Vozduxan members receive typing" ON realtime.messages;
 CREATE POLICY "Vozduxan members receive typing"
 ON realtime.messages FOR SELECT TO authenticated

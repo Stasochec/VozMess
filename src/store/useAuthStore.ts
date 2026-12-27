@@ -15,7 +15,7 @@ interface AuthState {
 
   init: () => Promise<void>;
   signIn: (identifier: string, pass: string) => Promise<{ success?: boolean; error?: string }>;
-  signUp: (email: string, pass: string, username: string, displayName: string) => Promise<{ success?: boolean; error?: string }>;
+  signUp: (email: string, pass: string, username: string, displayName: string, inviteCode?: string) => Promise<{ success?: boolean; error?: string }>;
   signOut: () => Promise<void>;
   updateProfile: (data: Partial<Profile>) => Promise<{ error?: string }>;
   clearError: () => void;
@@ -113,7 +113,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  signUp: async (email, password, username, displayName) => {
+  signUp: async (email, password, username, displayName, inviteCode) => {
     set({ isSubmitting: true, error: null });
 
     if (!isSupabaseConfigured()) {
@@ -148,13 +148,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           data: {
             username: cleanUsername,
             display_name: displayName.trim() || cleanUsername,
+            ...(inviteCode?.trim() ? { invite_code: inviteCode.trim() } : {}),
           },
         },
       });
 
       if (error) {
-        set({ isSubmitting: false, error: error.message });
-        return { error: error.message };
+        const message = /database error saving new user|invalid registration invite/i.test(error.message)
+          ? 'Не удалось зарегистрироваться. Проверьте код приглашения.'
+          : error.message;
+        set({ isSubmitting: false, error: message });
+        return { error: message };
       }
 
       targetUserId = data.user?.id || null;

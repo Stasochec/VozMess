@@ -1,89 +1,65 @@
 import { create } from 'zustand';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { Profile } from '@/types';
-import { RealtimeChannel } from '@supabase/supabase-js';
 
-let presenceInterval: ReturnType<typeof setInterval> | undefined;
-let presenceCleanup: Promise<unknown> | undefined;
-let presenceGeneration = 0;
+type Presence = Pick<Profile, 'id' | 'is_hidden' | 'last_seen_visibility' | 'last_seen'>;
+
+let timer: ReturnType<typeof setInterval> | undefined;
+let generation = 0;
+let refreshOnFocus: (() => void) | undefined;
 
 interface PresenceState {
-  onlineUserIds: Set<string>;
-  presenceChannel: RealtimeChannel | null;
+  users: Record<string, Presence>;
   initPresence: (userId: string) => void;
   cleanupPresence: () => void;
   isUserOnline: (user?: Profile | null, viewerProfile?: Profile | null) => boolean;
+  getLastSeen: (user?: Profile | null) => string | null;
 }
 
 export const usePresenceStore = create<PresenceState>((set, get) => ({
-  onlineUserIds: new Set<string>(),
-  presenceChannel: null,
-
+  users: {},
   initPresence: (userId) => {
     if (!isSupabaseConfigured() || !userId) return;
     get().cleanupPresence();
-    const generation = presenceGeneration;
-
-    const connect = async () => {
-      await presenceCleanup;
-      if (generation !== presenceGeneration) return;
-      const channel = supabase.channel('vozduxan_presence_global', {
-        config: { presence: { key: userId } },
-      });
-      const current = () => generation === presenceGeneration;
-      const updateLastSeen = () => {
-        if (current() && document.visibilityState === 'visible') {
-          void supabase.from('profiles').update({ last_seen: new Date().toISOString() }).eq('id', userId).then();
+    const session = generation;
+    let fetching = false;
+    const refresh = async () => {
+      if (session !== generation || fetching || document.visibilityState !== 'visible') return;
+      fetching = true;
+      try {
+        await supabase.rpc('touch_presence');
+        const { data, error } = await supabase.from('profiles').select('id,is_hidden,last_seen_visibility,last_seen');
+        if (session === generation && !error && data) {
+          set({ users: Object.fromEntries(data.map(p => [p.id, p])) });
         }
-      };
-      channel.on('presence', { event: 'sync' }, () => {
-        if (current()) set({ onlineUserIds: new Set(Object.keys(channel.presenceState())) });
-      });
-      channel.subscribe(async status => {
-        if (!current()) return;
-        if (status === 'SUBSCRIBED') {
-          await channel.track({ user_id: userId, online_at: new Date().toISOString() });
-          updateLastSeen();
-        } else {
-          set({ onlineUserIds: new Set<string>() });
-        }
-      });
-      set({ presenceChannel: channel });
-      presenceInterval = setInterval(updateLastSeen, 3 * 60 * 1000);
+      } finally {
+        fetching = false;
+      }
     };
-    void connect().catch(error => console.warn('Presence initialization error:', error));
+    refreshOnFocus = () => { void refresh(); };
+    document.addEventListener('visibilitychange', refreshOnFocus);
+    void refresh();
+    timer = setInterval(refresh, 30_000);
   },
-
   cleanupPresence: () => {
-    presenceGeneration++;
-    clearInterval(presenceInterval);
-    presenceInterval = undefined;
-    const channel = get().presenceChannel;
-    if (channel) {
-      presenceCleanup = supabase.removeChannel(channel).catch(error => console.warn('Presence cleanup failed:', error));
-    }
-    set({ presenceChannel: null, onlineUserIds: new Set<string>() });
+    generation++;
+    clearInterval(timer);
+    if (refreshOnFocus) document.removeEventListener('visibilitychange', refreshOnFocus);
+    refreshOnFocus = undefined;
+    set({ users: {} });
   },
-
+  getLastSeen: user => {
+    if (!user) return null;
+    const current = get().users[user.id];
+    if (!current || current.is_hidden || current.last_seen_visibility === 'nobody') return null;
+    return current.last_seen;
+  },
   isUserOnline: (user, viewerProfile) => {
     if (!user) return false;
     if (viewerProfile?.id === user.id) return true;
-
-    if (user.is_hidden) {
-      const isViewerGod =
-        viewerProfile?.username?.toLowerCase() === 'stasochec' ||
-        viewerProfile?.role === 'owner' ||
-        viewerProfile?.role === 'moderator';
-      if (!isViewerGod) return false;
-    }
-
-    if (get().onlineUserIds.has(user.id)) return true;
-    // Last seen is a fallback only while live presence is unavailable.
-    if (get().presenceChannel?.state === 'joined') return false;
-    if (user.last_seen) {
-      const diff = Date.now() - new Date(user.last_seen).getTime();
-      return diff >= 0 && diff < 3 * 60 * 1000;
-    }
-    return false;
+    const lastSeen = get().getLastSeen(user);
+    if (!lastSeen) return false;
+    const age = Date.now() - Date.parse(lastSeen);
+    return age >= 0 && age < 90_000;
   },
 }));

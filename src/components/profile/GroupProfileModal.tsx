@@ -76,6 +76,9 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
   // Invite link copy feedback
   const [copiedLink, setCopiedLink] = useState(false);
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
   // Close on Escape key
   useEffect(() => {
@@ -109,7 +112,6 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
       }
 
       const isViewerGod =
-        currentProfile?.username?.toLowerCase() === 'stasochec' ||
         currentProfile?.role === 'owner' ||
         currentProfile?.role === 'moderator';
 
@@ -155,6 +157,8 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
       setIsAddingMember(false);
       setAddMemberMsg(null);
       setSettingsMsg(null);
+      setInviteToken(null);
+      setInviteError(null);
       loadMembers();
     }
   }, [isOpen, chat?.id]);
@@ -162,7 +166,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
   if (!isOpen || !chat) return null;
 
   const isGod =
-    currentProfile?.username?.toLowerCase() === 'stasochec' || currentProfile?.role === 'owner';
+    currentProfile?.role === 'owner';
   const currentMember = members.find((m) => m.profile.id === currentAuthUser?.id);
   const isOwner =
     currentMember?.role === 'owner' || chat.created_by === currentAuthUser?.id || isGod;
@@ -170,7 +174,6 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
   // Strict God check
   const isViewerGod =
-    currentProfile?.username?.toLowerCase() === 'stasochec' ||
     currentProfile?.role === 'owner' ||
     currentProfile?.role === 'moderator';
 
@@ -203,9 +206,20 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
     );
   });
 
-  const inviteLink = `${window.location.origin}${window.location.pathname}#group=${chat.id}`;
+
+
+  const inviteLink = inviteToken ? window.location.origin + window.location.pathname + "#/invite=" + inviteToken : "";
+  const loadInvite = async (rotate = false) => {
+    setInviteBusy(true);
+    setInviteError(null);
+    const { data, error } = await supabase.rpc("group_invite", { p_chat_id: chat.id, p_rotate: rotate });
+    if (error || !data) setInviteError("Не удалось получить ссылку. Проверьте права администратора.");
+    else { setInviteToken(data); setCopiedLink(false); }
+    setInviteBusy(false);
+  };
 
   const handleCopyInviteLink = async () => {
+    if (!inviteLink) return;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(inviteLink);
@@ -225,6 +239,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
   };
 
   const handleShareInviteLink = async () => {
+    if (!inviteLink) return;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -641,6 +656,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={handleCopyInviteLink}
+                      disabled={!inviteLink}
                       className="px-2.5 py-1 rounded-lg bg-[#FF7A00]/15 hover:bg-[#FF7A00]/25 text-[#FF8A1C] text-[11px] font-bold flex items-center gap-1 transition-colors border border-[#FF7A00]/30"
                     >
                       {copiedLink ? (
@@ -658,6 +674,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
                     <button
                       onClick={handleShareInviteLink}
+                      disabled={!inviteLink}
                       className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
                       title="Поделиться"
                     >
@@ -667,11 +684,16 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                 </div>
 
                 <div className="text-xs font-mono text-zinc-300 truncate bg-[#121218] px-3 py-2 rounded-xl border border-zinc-800">
-                  {inviteLink}
+                  {inviteLink || "Ссылка доступна администраторам группы"}
                 </div>
-                <p className="text-[11px] text-zinc-500">
-                  Любой пользователь Vozduxan сможет перейти в эту беседу по ссылке.
-                </p>
+                {isAdmin && (
+                  <div className="flex flex-wrap gap-2">
+                    <button disabled={inviteBusy} onClick={() => void loadInvite()} className="px-3 py-2 rounded-lg bg-[#FF7A00] text-white text-xs font-semibold">Получить ссылку</button>
+                    {inviteToken && <button disabled={inviteBusy} onClick={() => void loadInvite(true)} className="px-3 py-2 rounded-lg border border-orange-500/40 text-orange-400 text-xs font-semibold">Заменить ссылку</button>}
+                  </div>
+                )}
+                {inviteError && <p role="alert" className="text-xs text-rose-400">{inviteError}</p>}
+                <p className="text-[11px] text-zinc-500">По действующей ссылке можно вступить в группу. Замена ссылки аннулирует предыдущую.</p>
               </div>
             </div>
 

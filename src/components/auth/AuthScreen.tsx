@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, User, AtSign, ArrowRight, AlertCircle, ShieldCheck } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Logo } from '@/components/ui/Logo';
+import { supabase } from '@/lib/supabase';
 import { UsernameInput } from '@/components/ui/UsernameInput';
 
 export const AuthScreen: React.FC = () => {
@@ -15,6 +16,16 @@ export const AuthScreen: React.FC = () => {
   const [username, setUsername] = useState('');
   const [isUsernameValid, setIsUsernameValid] = useState(false);
   const [displayName, setDisplayName] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteRequired, setInviteRequired] = useState(false);
+  useEffect(() => {
+    if (mode !== 'signup') return;
+    let current = true;
+    void supabase.rpc('registration_requires_invite').then(({ data }) => {
+      if (current && typeof data === 'boolean') setInviteRequired(data);
+    });
+    return () => { current = false; };
+  }, [mode]);
   const [formErr, setFormErr] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -37,7 +48,7 @@ export const AuthScreen: React.FC = () => {
         setFormErr('Заполните все обязательные поля');
         return;
       }
-      await signUp(email.trim(), password, username.trim().toLowerCase(), displayName.trim() || username.trim());
+      await signUp(email.trim(), password, username.trim().toLowerCase(), displayName.trim() || username.trim(), inviteCode);
     }
   };
 
@@ -177,6 +188,17 @@ export const AuthScreen: React.FC = () => {
               </>
             )}
 
+            {mode === 'signup' && (
+              <div>
+                <label htmlFor="invite-code" className="block text-xs font-semibold text-zinc-400 mb-1">
+                  Код приглашения {inviteRequired ? '(обязательный)' : '(если есть)'}
+                </label>
+                <input id="invite-code" type="text" required={inviteRequired} value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)} autoComplete="off"
+                  placeholder="Код от создателя Vozduxan"
+                  className="w-full px-3 py-2.5 bg-[#1C1C24] border border-[#2E2E3C] rounded-xl text-sm text-zinc-100 focus:outline-none focus:border-[#FF7A00]" />
+              </div>
+            )}
             <div>
               <label className="block text-xs font-semibold text-zinc-400 mb-1">Пароль:</label>
               <div className="relative">

@@ -2,9 +2,6 @@ import React from 'react';
 import { Crown, Shield, EyeOff } from 'lucide-react';
 import { UserRole } from '@/types';
 
-export const isGodUser = (username?: string | null): boolean => {
-  return Boolean(username && username.trim().toLowerCase() === 'stasochec');
-};
 
 // 1. VERIFIED ORANGE BADGE (Оранжевая галочка подтверждения)
 export const VerifiedBadge: React.FC<{ size?: number; className?: string }> = ({
@@ -70,7 +67,7 @@ export const RoleBadge: React.FC<{
   showText?: boolean;
   className?: string;
 }> = ({ role, username, showText = false, className = '' }) => {
-  const isGod = isGodUser(username) || role === 'owner';
+  const isGod = role === 'owner';
 
   if (isGod) {
     return (
@@ -149,7 +146,7 @@ export const UserBadges: React.FC<UserBadgesProps> = ({
   showRoleText = false,
   className = '',
 }) => {
-  const isGod = isGodUser(username);
+  const isGod = role === 'owner';
 
   return (
     <div className={`inline-flex items-center gap-1.5 flex-wrap ${className}`}>

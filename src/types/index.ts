@@ -13,7 +13,9 @@ export interface Profile {
   has_vozdux_plus: boolean;
   is_hidden?: boolean;
   created_at: string;
-  last_seen: string;
+  last_seen: string | null;
+  last_seen_visibility?: 'all' | 'nobody';
+  group_invite_visibility?: 'all' | 'contacts';
 }
 
 export interface ChatMember {

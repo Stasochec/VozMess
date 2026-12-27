@@ -51,12 +51,17 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const { fontSize } = useSettingsStore();
 
   useEffect(() => {
+    if (!message.media_url) return;
     let cancelled = false;
-    resolveMediaUrl(message.media_url).then((url) => {
-      if (!cancelled) setResolvedMediaUrl(url);
-    });
-    return () => { cancelled = true; };
-  }, [message.media_url]);
+    const refresh = () => {
+      void resolveMediaUrl(message.media_url, message.expires_at).then(url => {
+        if (!cancelled) setResolvedMediaUrl(url);
+      });
+    };
+    refresh();
+    const timer = setInterval(refresh, 5 * 60 * 1000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [message.media_url, message.expires_at]);
 
   const isOutgoing = message.sender_id === currentUserId;
   const ttl = getRemainingTTL(message.expires_at, message.created_at);

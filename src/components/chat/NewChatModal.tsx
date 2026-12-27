@@ -52,7 +52,6 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
         .maybeSingle();
 
       const isSearcherGod =
-        profile?.username?.toLowerCase() === 'stasochec' ||
         profile?.role === 'owner' ||
         profile?.role === 'moderator';
 

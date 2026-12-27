@@ -11,9 +11,6 @@ export interface SettingsState {
   fontSize: 'sm' | 'md' | 'lg';
   sendOnEnter: boolean;
 
-  // Privacy
-  whoCanSeeLastSeen: 'all' | 'nobody';
-  whoCanAddToGroups: 'all' | 'contacts';
 
   // Actions
   setSoundEnabled: (v: boolean) => void;
@@ -21,8 +18,6 @@ export interface SettingsState {
   setDesktopNotifications: (v: boolean) => void;
   setFontSize: (v: 'sm' | 'md' | 'lg') => void;
   setSendOnEnter: (v: boolean) => void;
-  setWhoCanSeeLastSeen: (v: 'all' | 'nobody') => void;
-  setWhoCanAddToGroups: (v: 'all' | 'contacts') => void;
   clearCache: () => void;
 }
 
@@ -36,8 +31,6 @@ export const useSettingsStore = create<SettingsState>()(
       fontSize: 'md',
       sendOnEnter: true,
 
-      whoCanSeeLastSeen: 'all',
-      whoCanAddToGroups: 'all',
 
       setSoundEnabled: (soundEnabled) => set({ soundEnabled }),
       setSendSoundEnabled: (sendSoundEnabled) => set({ sendSoundEnabled }),
@@ -46,8 +39,6 @@ export const useSettingsStore = create<SettingsState>()(
       setFontSize: (fontSize) => set({ fontSize }),
       setSendOnEnter: (sendOnEnter) => set({ sendOnEnter }),
 
-      setWhoCanSeeLastSeen: (whoCanSeeLastSeen) => set({ whoCanSeeLastSeen }),
-      setWhoCanAddToGroups: (whoCanAddToGroups) => set({ whoCanAddToGroups }),
 
       clearCache: () => {
         // Clear non-essential cached items while keeping auth credentials

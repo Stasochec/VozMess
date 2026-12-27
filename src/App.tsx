@@ -33,6 +33,7 @@ function MessengerScreen() {
     'profile' | 'notifications' | 'privacy' | 'appearance' | 'storage'
   >('profile');
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
   // Profile inspection state (Telegram style)
   const [selectedUserProfile, setSelectedUserProfile] = useState<Profile | null>(null);
@@ -81,32 +82,23 @@ function MessengerScreen() {
     const currentUserId = user.id;
     let cancelled = false;
     const handleHashChange = async () => {
-      const hash = window.location.hash;
-      if (hash.includes('group=')) {
-        const match = hash.match(/group=([0-9a-fA-F-]+)/);
-        if (match && match[1]) {
-          const targetGroupId = match[1];
-          try {
-            const { data: joined } = await supabase.rpc('join_group_by_link', {
-              p_chat_id: targetGroupId,
-            });
-
-            if (!joined) {
-              console.warn('Group is private or unavailable for joining');
-              return;
-            }
-
-            if (cancelled || useAuthStore.getState().user?.id !== currentUserId) return;
-            await fetchChats();
-            if (!cancelled && useAuthStore.getState().user?.id === currentUserId) setActiveChatId(targetGroupId);
-          } catch (err) {
-            console.error('Error handling group invite link:', err);
-          }
-        }
+      const match = window.location.hash.match(/^#(?:\/?)(invite|group)=([0-9a-f-]{36})$/i);
+      if (!match) return;
+      const [_, kind, token] = match;
+      const { data, error } = kind === "invite"
+        ? await supabase.rpc("join_group_invite", { p_token: token })
+        : await supabase.rpc("join_group_by_link", { p_chat_id: token });
+      if (cancelled || useAuthStore.getState().user?.id !== currentUserId) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/");
+      if (error || !data) {
+        setInviteError("Ссылка недействительна или была заменена администратором группы.");
+        return;
       }
+      await fetchChats();
+      if (!cancelled && useAuthStore.getState().user?.id === currentUserId) setActiveChatId(kind === "invite" ? data : token);
     };
 
-    handleHashChange();
+    void handleHashChange();
     window.addEventListener('hashchange', handleHashChange);
     return () => { cancelled = true; window.removeEventListener('hashchange', handleHashChange); };
   }, [user?.id]);
@@ -180,6 +172,7 @@ function MessengerScreen() {
         </div>
       </div>
 
+      {inviteError && <div role="alert" className="fixed z-50 bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md flex items-center gap-3 rounded-xl bg-[#24242e] border border-orange-500/40 p-4 text-sm shadow-xl"><span className="flex-1">{inviteError}</span><button onClick={() => setInviteError(null)} className="font-semibold text-orange-400">Закрыть</button></div>}
       {/* Modals */}
       {isGodPanelOpen && (
         <GodAdminPanel isOpen={isGodPanelOpen} onClose={() => setIsGodPanelOpen(false)} />

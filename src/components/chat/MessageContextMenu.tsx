@@ -99,7 +99,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
       if (onSaveMedia) {
         onSaveMedia(message.media_url);
       } else {
-        const url = await resolveMediaUrl(message.media_url);
+        const url = await resolveMediaUrl(message.media_url, message.expires_at);
         if (url) {
           const link = document.createElement('a');
           link.href = url;

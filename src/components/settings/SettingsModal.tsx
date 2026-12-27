@@ -53,15 +53,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     desktopNotifications,
     fontSize,
     sendOnEnter,
-    whoCanSeeLastSeen,
-    whoCanAddToGroups,
     setSoundEnabled,
     setSendSoundEnabled,
     setDesktopNotifications,
     setFontSize,
     setSendOnEnter,
-    setWhoCanSeeLastSeen,
-    setWhoCanAddToGroups,
     clearCache,
   } = useSettingsStore();
 
@@ -87,11 +83,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [cacheCleared, setCacheCleared] = useState(false);
   const [isTogglingGhost, setIsTogglingGhost] = useState(false);
   const [ghostMsg, setGhostMsg] = useState<string | null>(null);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+  const savePrivacy = async (data: Parameters<typeof updateProfile>[0]) => {
+    setPrivacyBusy(true);
+    setPrivacyError(null);
+    const result = await updateProfile(data);
+    setPrivacyError(result.error || null);
+    setPrivacyBusy(false);
+  };
 
   const canUseGhostMode =
     Boolean(profile?.has_vozdux_plus) ||
-    profile?.role === 'owner' ||
-    profile?.username?.toLowerCase() === 'stasochec';
+    profile?.role === 'owner';
 
   const handleToggleGhost = async () => {
     if (!canUseGhostMode || isTogglingGhost) return;
@@ -533,8 +537,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span className="text-[11px] text-zinc-500">Отображение статуса «в сети» в чатах</span>
                     </div>
                     <select
-                      value={whoCanSeeLastSeen}
-                      onChange={(e) => setWhoCanSeeLastSeen(e.target.value as 'all' | 'nobody')}
+                      value={profile.last_seen_visibility || 'all'}
+                      disabled={privacyBusy}
+                      onChange={(e) => void savePrivacy({ last_seen_visibility: e.target.value as 'all' | 'nobody' })}
                       className="px-3 py-1.5 bg-[#141419] border border-[#2E2E3C] rounded-lg text-xs text-white focus:outline-none focus:border-[#FF7A00]"
                     >
                       <option value="all">Все</option>
@@ -545,11 +550,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center justify-between pt-3 border-t border-[#262633]">
                     <div>
                       <span className="font-bold text-xs text-zinc-200 block">Кто может добавлять в группы</span>
-                      <span className="text-[11px] text-zinc-500">Приглашения в новые группы</span>
+                      <span className="text-[11px] text-zinc-500">Контакты — пользователи, с которыми есть личный чат</span>
                     </div>
                     <select
-                      value={whoCanAddToGroups}
-                      onChange={(e) => setWhoCanAddToGroups(e.target.value as 'all' | 'contacts')}
+                      value={profile.group_invite_visibility || 'all'}
+                      disabled={privacyBusy}
+                      onChange={(e) => void savePrivacy({ group_invite_visibility: e.target.value as 'all' | 'contacts' })}
                       className="px-3 py-1.5 bg-[#141419] border border-[#2E2E3C] rounded-lg text-xs text-white focus:outline-none focus:border-[#FF7A00]"
                     >
                       <option value="all">Все пользователи</option>
@@ -558,7 +564,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {/* GHOST MODE (VOZDUX++ EXCLUSIVE) */}
+                {privacyError && <p role="alert" className="text-sm text-rose-400">{privacyError}</p>}
                 <div className="p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">

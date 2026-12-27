@@ -35,7 +35,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 }) => {
   const { chats, createDirectChat, setActiveChatId } = useChatStore();
   const { user: currentAuthUser, profile: currentProfile } = useAuthStore();
-  const { isUserOnline } = usePresenceStore();
+  const { isUserOnline, getLastSeen } = usePresenceStore();
 
   const [copied, setCopied] = useState(false);
   const [startingChat, setStartingChat] = useState(false);
@@ -97,7 +97,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   const isSelf = currentAuthUser?.id === user.id;
   const isGod =
-    currentProfile?.username?.toLowerCase() === 'stasochec' ||
     currentProfile?.role === 'owner' ||
     currentProfile?.role === 'moderator';
 
@@ -189,7 +188,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             {isUserOnline(user, currentProfile) ? (
               <span className="text-emerald-400 font-semibold">в сети</span>
             ) : (
-              <span className="text-zinc-400">{formatLastSeen(user.last_seen)}</span>
+              <span className="text-zinc-400">{formatLastSeen(getLastSeen(user))}</span>
             )}
           </div>
 

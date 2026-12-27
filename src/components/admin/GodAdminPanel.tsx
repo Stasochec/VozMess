@@ -1,3 +1,4 @@
+import { RegistrationInvitesPanel } from './RegistrationInvitesPanel';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -465,6 +466,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
 
         {/* Content body */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+          <RegistrationInvitesPanel />
           {/* SECTION 1: SEARCH & MANAGE USERS */}
           <div className="space-y-3.5">
             <div className="flex items-center justify-between">
