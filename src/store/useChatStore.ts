@@ -11,7 +11,7 @@ const messageSelect = messageWithSenderSelect + ', reply_to:reply_to_id(id, cont
 const lifetime = 14 * 24 * 60 * 60 * 1000;
 
 const sortMessages = (messages: Message[]) => messages.sort((a, b) =>
-  Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
+  Date.parse(a.created_at) - Date.parse(b.created_at) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
 const sortChats = (chats: Chat[]) => chats.sort((a, b) =>
   Date.parse(b.last_message?.created_at || b.updated_at) - Date.parse(a.last_message?.created_at || a.updated_at));
 const live = (message: Message) => Date.parse(message.expires_at) > Date.now();

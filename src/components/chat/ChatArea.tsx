@@ -17,6 +17,7 @@ import {
   Pin,
   Pencil,
   CornerUpLeft,
+  CornerUpRight,
   Check,
   Copy,
   Trash2,
@@ -87,7 +88,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const searchTarget = searchMatches[Math.min(searchIndex, Math.max(0, searchMatches.length - 1))]?.id;
   const [editContent, setEditContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null);
+  const [forwardingMessages, setForwardingMessages] = useState<Message[] | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
@@ -103,6 +105,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // Selection Mode State (Telegram Multi-select)
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
+  const forwardableSelection = messages.filter(m => selectedMessageIds.has(m.id) && !m.is_system && !m.delivery_status);
   const [selectNotification, setSelectNotification] = useState<string | null>(null);
   const [groupMemberCount, setGroupMemberCount] = useState<number | null>(null);
 
@@ -146,6 +149,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const activeChat = chats.find((c) => c.id === activeChatId);
   const canPost = canPostInChat(activeChat);
   const canPin = activeChat?.type === 'direct' || activeChat?.my_role === 'owner' || activeChat?.my_role === 'admin';
+
+  const jumpToMessage = (id: string) => {
+    const target = document.getElementById('message-' + id);
+    if (!target) return;
+    atBottomRef.current = false;
+    setHighlightedMessageId(id);
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (!highlightedMessageId) return;
+    const timer = setTimeout(() => setHighlightedMessageId(null), 2200);
+    return () => clearTimeout(timer);
+  }, [highlightedMessageId]);
 
   useEffect(() => {
     if (!showSearch || !searchTarget || isLoadingMessages) return;
@@ -763,7 +780,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       {/* PINNED MESSAGE BANNER */}
       {pinnedMessage && (
         <div className="px-4 py-2 bg-[#FF7A00]/10 border-b border-[#FF7A00]/20 flex items-center justify-between text-xs text-zinc-700 dark:text-zinc-200 z-10">
-          <div className="flex items-center gap-2 min-w-0">
+          <button type="button" onClick={() => jumpToMessage(pinnedMessage.id)} title="Перейти к закреплённому сообщению" className="flex items-center gap-2 min-w-0 text-left">
             <Pin className="w-3.5 h-3.5 text-[#FF7A00] flex-shrink-0" />
             <div className="min-w-0 truncate">
               <span className="font-bold text-[#FF8A1C] mr-1.5">Закрепленное сообщение:</span>
@@ -771,7 +788,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 {pinnedMessage.content || (pinnedMessage.media_url ? 'Фото' : 'Сообщение')}
               </span>
             </div>
-          </div>
+          </button>
           {canPin && <button
             onClick={async () => {
               if (!activeChat) return;
@@ -813,7 +830,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             return (
               <React.Fragment key={msg.id}>
                 {(!previous || !sameDay(previous,msg)) && <div className="flex justify-center py-3"><span className="text-xs px-3 py-1.5 rounded-full bg-white/95 dark:bg-[#24242b] text-zinc-600 dark:text-zinc-300 shadow-sm font-medium">{formatMessageDay(msg.created_at)}</span></div>}
-                <div id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (showSearch && searchTarget === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
+                <div id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + ((showSearch && searchTarget === msg.id) || highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
             <MessageBubble
               showSender={activeChat.type !== "direct" && (!previous || !sameGroup(previous,msg))}
               groupedWithNext={Boolean(next && sameGroup(msg,next))}
@@ -828,6 +845,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onRetry={retryMessage}
               isRead={activeChat.is_saved || Boolean(othersReadAt && new Date(msg.created_at) <= new Date(othersReadAt))}
               onToggleReaction={toggleReaction}
+              onJumpToMessage={jumpToMessage}
               onOpenUserProfile={onOpenUserProfile}
               onOpenMedia={(url, type, caption, senderName, createdAt, fileName) =>
                 setViewingMedia({ url, type, caption, senderName, createdAt, fileName })
@@ -1035,6 +1053,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 <span className="hidden sm:inline">Копировать</span>
               </button>
 
+              <button type="button"
+                onClick={() => setForwardingMessages(forwardableSelection)}
+                disabled={!forwardableSelection.length || forwardableSelection.length !== selectedMessageIds.size || forwardableSelection.length > 50}
+                title={forwardableSelection.length > 50 ? 'Можно переслать до 50 сообщений за раз' : 'Переслать выбранные сообщения'}
+                aria-label="Переслать выбранные сообщения"
+                className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 bg-orange-500/10 text-orange-500 hover:bg-orange-500/20 disabled:opacity-40">
+                <CornerUpRight className="w-4 h-4" /><span className="hidden sm:inline">Переслать</span>
+              </button>
+
               <button
                 onClick={handleDeleteSelected}
                 disabled={selectedMessageIds.size === 0}
@@ -1042,7 +1069,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 title="Удалить выбранные сообщения"
               >
                 <Trash2 className="w-4 h-4" />
-                <span>
+                <span className="hidden sm:inline">
                   Удалить{selectedMessageIds.size > 0 ? ` (${selectedMessageIds.size})` : ''}
                 </span>
               </button>
@@ -1154,7 +1181,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             } : undefined}
             onDelete={(id) => deleteMessage(id)}
             onSelect={handleStartSelect}
-            onForward={setForwardingMessage}
+            onForward={message => setForwardingMessages([message])}
             onReact={async (msg, emoji) => {
               if (sendSoundEnabled) soundEffects.playSent();
               await toggleReaction(msg.id, emoji);
@@ -1162,7 +1189,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           />
         )}
       </AnimatePresence>
-      {forwardingMessage && <ForwardMessageModal message={forwardingMessage} onClose={() => setForwardingMessage(null)} />}
+      {forwardingMessages && <ForwardMessageModal messages={forwardingMessages} onClose={() => setForwardingMessages(null)} onSuccess={handleExitSelectMode} />}
     </main>
   );
 };

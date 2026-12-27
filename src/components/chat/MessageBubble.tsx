@@ -29,6 +29,7 @@ interface MessageBubbleProps {
   ) => void;
   onOpenContextMenu?: (e: React.MouseEvent, message: Message) => void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
+  onJumpToMessage?: (id: string) => void;
   allMessages?: Message[];
 }
 
@@ -43,6 +44,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   isRead = false,
   onToggleSelect,
   onToggleReaction,
+  onJumpToMessage,
   onDelete,
   onRetry,
   onOpenUserProfile,
@@ -227,7 +229,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
         {/* Reply quote (if this message is a reply) */}
         {message.reply_to && (
-          <div className="mb-2 pl-2 border-l-2 border-[#FF7A00] bg-black/5 dark:bg-black/10 rounded py-1 px-2 text-xs">
+          <button type="button" onClick={e => {
+            e.stopPropagation();
+            if (isSelectMode) onToggleSelect?.(message.id);
+            else onJumpToMessage?.(message.reply_to!.id);
+          }} className="block w-full text-left mb-2 pl-2 border-l-2 border-[#FF7A00] bg-black/5 dark:bg-black/10 rounded py-1 px-2 text-xs hover:bg-orange-500/10" title="Перейти к исходному сообщению">
             <div className="flex items-center gap-1 text-[#FF7A00] font-semibold mb-0.5">
               <Reply className="w-3 h-3" />
               <span>{message.reply_to.sender?.display_name || 'Пользователь'}</span>
@@ -235,8 +241,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             <p className="text-zinc-600 dark:text-zinc-400 truncate">
               {message.reply_to.content || (message.reply_to.media_type ? 'Медиафайл' : '...')}
             </p>
-          </div>
+          </button>
         )}
+        {message.reply_to_id && !message.reply_to && <p className="mb-2 border-l-2 border-orange-500 pl-2 text-xs text-zinc-500 dark:text-zinc-400">Исходное сообщение недоступно</p>}
 
         {/* Media attachment */}
         {message.media_url && (
@@ -316,6 +323,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             </span>
           )}
 
+          {message.edited_at && <span title={new Date(message.edited_at).toLocaleString('ru-RU')}>изм.</span>}
           <span className="tabular-nums">{formatMessageTime(message.created_at)}</span>
 
           {isOutgoing && message.delivery_status && (

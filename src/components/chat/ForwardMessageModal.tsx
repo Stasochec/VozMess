@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { buildMediaPath, CHAT_MEDIA_BUCKET, mediaExtension, storageMediaPath } from '@/lib/storage';
 import { Message } from '@/types';
 
-export function ForwardMessageModal({ message, onClose }: { message: Message; onClose: () => void }) {
+export function ForwardMessageModal({ messages, onClose, onSuccess }: { messages: Message[]; onClose: () => void; onSuccess?: () => void }) {
   const chats = useChatStore(state => state.chats);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,35 +31,41 @@ export function ForwardMessageModal({ message, onClose }: { message: Message; on
         targetId = String(data);
       }
       const target = targetId;
-      let request = requests.current.get(target);
-      if (!request) {
-        const id = crypto.randomUUID();
-        request = { id, uploaded: false };
-        if (message.media_url) request.path = buildMediaPath(target, userId, id + '.' + mediaExtension(message.media_name || message.media_url));
-        requests.current.set(target, request);
-      }
       const assertSession = () => {
         if (useAuthStore.getState().user?.id !== userId) throw new Error('Сессия завершена');
       };
       assertSession();
-      if (request.path && !request.uploaded) {
-        const source = storageMediaPath(message.media_url!);
-        if (!source) throw new Error('Вложение недоступно для пересылки');
-        const { data, error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).download(source);
-        if (error || !data) throw error || new Error('Вложение недоступно');
-        assertSession();
-        const upload = await supabase.storage.from(CHAT_MEDIA_BUCKET).upload(request.path, data, {
-          upsert: false, contentType: data.type || 'application/octet-stream',
-        });
-        if (upload.error && !/already exists|duplicate/i.test(upload.error.message)) throw upload.error;
-        request.uploaded = true;
+      if (!messages.length || messages.length > 50) throw new Error('Выберите от 1 до 50 сообщений');
+      const items: { source_id: string; message_id: string; media_path: string | null }[] = [];
+      for (const message of messages) {
+        const key = target + ':' + message.id;
+        let request = requests.current.get(key);
+        if (!request) {
+          const id = crypto.randomUUID();
+          request = { id, uploaded: false };
+          if (message.media_url) request.path = buildMediaPath(target, userId, id + '.' + mediaExtension(message.media_name || message.media_url));
+          requests.current.set(key, request);
+        }
+        if (request.path && !request.uploaded) {
+          const source = storageMediaPath(message.media_url!);
+          if (!source) throw new Error('Вложение недоступно для пересылки');
+          assertSession();
+          const { data, error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).download(source);
+          if (error || !data) throw error || new Error('Вложение недоступно');
+          assertSession();
+          const upload = await supabase.storage.from(CHAT_MEDIA_BUCKET).upload(request.path, data, {
+            upsert: false, contentType: data.type || 'application/octet-stream',
+          });
+          if (upload.error && !/already exists|duplicate/i.test(upload.error.message)) throw upload.error;
+          request.uploaded = true;
+        }
+        items.push({ source_id: message.id, message_id: request.id, media_path: request.path ?? null });
       }
       assertSession();
-      const result = await supabase.rpc('forward_message', {
-        p_source_id: message.id, p_target_id: target, p_message_id: request.id, p_media_path: request.path ?? null,
-      });
-      if (result.error || !result.data) throw result.error || new Error('Сервер не подтвердил пересылку');
+      const result = await supabase.rpc('forward_messages', { p_target_id: target, p_items: items });
+      if (result.error || !Array.isArray(result.data) || result.data.length !== items.length) throw result.error || new Error('Сервер не подтвердил пересылку');
       assertSession();
+      onSuccess?.();
       await useChatStore.getState().fetchChats();
       assertSession();
       const store = useChatStore.getState();
@@ -80,11 +86,11 @@ export function ForwardMessageModal({ message, onClose }: { message: Message; on
   return <div className="fixed inset-0 z-[95] bg-black/60 grid place-items-center p-4" onClick={() => { if (!busy) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-label="Переслать сообщение" onClick={e => e.stopPropagation()} className="bg-white dark:bg-[#202027] text-zinc-800 dark:text-zinc-100 w-full max-w-sm rounded-2xl shadow-xl overflow-hidden">
       <header className="flex items-center justify-between px-4 py-3 border-b border-zinc-500/15">
-        <h2 className="font-bold">Переслать сообщение</h2>
+        <h2 className="font-bold">{messages.length === 1 ? 'Переслать сообщение' : 'Переслать сообщения'}</h2>
         <button aria-label="Закрыть" disabled={busy} onClick={onClose} className="p-2"><X className="w-5 h-5" /></button>
       </header>
       <div className="px-4 py-3 border-b border-zinc-500/15">
-        <p className="text-xs text-zinc-400 truncate mb-2">{message.content || message.media_name || 'Вложение'}</p>
+        <p className="text-xs text-zinc-400 truncate mb-2">{messages.length === 1 ? messages[0].content || messages[0].media_name || 'Вложение' : 'Выбрано сообщений: ' + messages.length}</p>
         <label className="flex items-center gap-2 px-3 rounded-xl bg-zinc-500/10"><Search className="w-4 h-4 text-zinc-400" /><input autoFocus value={search} onChange={e => setSearch(e.target.value)} placeholder="Кому переслать?" className="py-3 bg-transparent min-w-0 flex-1 outline-none text-sm" /></label>
       </div>
       <div className="max-h-[45vh] overflow-y-auto p-2">
