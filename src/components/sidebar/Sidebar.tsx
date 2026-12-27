@@ -82,13 +82,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className="relative flex flex-col h-full w-full md:w-[380px] lg:w-[420px] flex-shrink-0 bg-white dark:bg-[#18181C] border-r border-[#E4E4E7] dark:border-[#26262F] select-none z-20">
+    <aside className="relative flex flex-col h-full w-full md:w-[340px] lg:w-[390px] flex-shrink-0 bg-white dark:bg-[#18181C] border-r border-[#E4E4E7] dark:border-[#26262F] select-none z-20">
       {/* 1. TOP HEADER (Burger, Logo, New Chat) */}
       <div className="flex items-center justify-between px-3.5 py-3 border-b border-[#E4E4E7] dark:border-[#26262F]">
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsDrawerOpen(true)}
-            className="p-2 rounded-xl text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#25252E] transition-colors"
+            className="w-11 h-11 grid place-items-center rounded-xl text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#25252E] transition-colors"
             title="Главное меню"
           >
             <Menu className="w-5 h-5" />
@@ -116,8 +116,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Поиск диалогов и сообщений..."
-            className="w-full pl-9 pr-8 py-2 bg-zinc-100 dark:bg-[#202027] border border-transparent focus:border-[#FF7A00] dark:focus:border-[#FF7A00] rounded-xl text-xs text-zinc-800 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 transition-all focus:outline-none focus:ring-1 focus:ring-[#FF7A00]"
+            placeholder="Поиск диалогов"
+            className="w-full pl-9 pr-8 py-2 bg-zinc-100 dark:bg-[#202027] border border-transparent focus:border-[#FF7A00] dark:focus:border-[#FF7A00] rounded-xl text-[16px] sm:text-sm text-zinc-800 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 transition-all focus:outline-none focus:ring-1 focus:ring-[#FF7A00]"
           />
           {searchQuery && (
             <button
@@ -141,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             key={tab.id}
             onClick={() => setActiveFilter(tab.id as 'all' | 'direct' | 'group' | 'channel')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+            className={`px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all ${
               activeFilter === tab.id
                 ? 'bg-[#FF7A00]/15 text-[#FF7A00] dark:bg-[#FF7A00]/20'
                 : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -192,8 +192,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             return (
               <div
                 key={chat.id}
+                role="button"
+                tabIndex={0}
+                aria-current={isActive ? "true" : undefined}
+                onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveChatId(chat.id); } }}
                 onClick={() => setActiveChatId(chat.id)}
-                className={`flex items-center gap-3 px-3.5 py-3 cursor-pointer transition-colors relative ${
+                className={`flex items-center gap-3 px-3.5 py-3.5 cursor-pointer transition-colors relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500 ${
                   isActive
                     ? 'bg-[#FFEADC]/60 dark:bg-[#25252E]'
                     : 'hover:bg-zinc-50 dark:hover:bg-[#1E1E24]'
@@ -217,7 +221,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between mb-1">
                     <div className="flex items-center gap-1.5 min-w-0 pr-1">
-                      <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 truncate">
+                      <span className="font-semibold text-[15px] text-zinc-900 dark:text-zinc-100 truncate">
                         {name}
                       </span>
                       {chat.other_user && (
@@ -230,7 +234,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     </div>
                     {chat.last_message && (
-                      <span className="text-[10px] text-zinc-400 dark:text-zinc-500 whitespace-nowrap flex-shrink-0">
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap flex-shrink-0">
                         {formatChatDate(chat.last_message.created_at)}
                       </span>
                     )}
@@ -238,7 +242,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   <div className="flex items-center justify-between text-xs">
                     <p
-                      className={`truncate text-[11px] pr-2 ${
+                      className={`truncate text-[13px] pr-2 ${
                         chat.unread_count && chat.unread_count > 0
                           ? 'text-zinc-900 dark:text-zinc-200 font-semibold'
                           : 'text-zinc-500 dark:text-zinc-400'
@@ -274,7 +278,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
 
                       {Boolean(chat.unread_count && chat.unread_count > 0) && (
-                        <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#FF7A00] text-white font-semibold text-[10px] flex items-center justify-center tabular-nums">
+                        <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#FF7A00] text-white font-semibold text-xs flex items-center justify-center tabular-nums">
                           {chat.unread_count! > 99 ? '99+' : chat.unread_count}
                         </span>
                       )}

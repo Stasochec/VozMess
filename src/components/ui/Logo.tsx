@@ -6,6 +6,7 @@ interface LogoProps {
   variant?: 'icon-only' | 'full';
   className?: string;
   showSubtitle?: boolean;
+  onDarkBackground?: boolean;
 }
 
 const sizeMap = {
@@ -21,6 +22,7 @@ export const Logo: React.FC<LogoProps> = ({
   variant = 'full',
   className = '',
   showSubtitle = true,
+  onDarkBackground = false,
 }) => {
   const pixelSize = typeof size === 'number' ? size : sizeMap[size];
 
@@ -134,7 +136,7 @@ export const Logo: React.FC<LogoProps> = ({
       {variant === 'full' && (
         <div className="flex flex-col">
           <div className="flex items-center gap-1.5 leading-none">
-            <span className="font-extrabold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-zinc-100 to-zinc-200 dark:from-white dark:to-zinc-300 text-lg sm:text-xl font-sans">
+            <span className={"font-extrabold tracking-wider text-lg sm:text-xl font-sans " + (onDarkBackground ? "text-zinc-100" : "text-zinc-800 dark:text-zinc-100")}>
               VOZDUX
             </span>
             <span className="font-black tracking-tight text-[#FF7A00] text-lg sm:text-xl font-sans">

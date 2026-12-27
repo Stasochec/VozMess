@@ -7,7 +7,7 @@ export const ConfigErrorScreen: React.FC = () => {
     <div className="min-h-screen w-full flex items-center justify-center p-4 bg-[#0A0A0D] text-zinc-100 font-sans select-none">
       <div className="w-full max-w-lg bg-[#14141A] border border-amber-500/30 rounded-3xl p-6 sm:p-8 shadow-[0_20px_60px_-15px_rgba(255,122,0,0.3)]">
         <div className="flex justify-center mb-6">
-          <Logo size="lg" variant="full" />
+          <Logo size="lg" variant="full" onDarkBackground />
         </div>
 
         <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3.5 mb-6">

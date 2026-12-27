@@ -42,6 +42,18 @@ export const formatChatDate = (dateStr: string): string => {
   }
 };
 
+export const formatMessageDay = (dateStr: string): string => {
+  const date = new Date(dateStr);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return 'Сегодня';
+  if (date.toDateString() === yesterday.toDateString()) return 'Вчера';
+  return date.toLocaleDateString('ru-RU', {
+    day: 'numeric', month: 'long', ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
+  });
+};
+
 export interface TTLInfo {
   label: string;
   isUrgent: boolean;

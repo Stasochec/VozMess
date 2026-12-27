@@ -9,6 +9,8 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 interface MessageBubbleProps {
   message: Message;
   currentUserId?: string;
+  showSender?: boolean;
+  groupedWithNext?: boolean;
   isOwnerOrMod?: boolean;
   isSelectMode?: boolean;
   isSelected?: boolean;
@@ -32,6 +34,8 @@ interface MessageBubbleProps {
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
   message,
   currentUserId,
+  showSender = true,
+  groupedWithNext = false,
   isOwnerOrMod = false,
   isSelectMode = false,
   isSelected = false,
@@ -68,10 +72,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
   const textSizeClass =
     fontSize === 'sm'
-      ? 'text-[12px] sm:text-[13px]'
+      ? 'text-[14px]'
       : fontSize === 'lg'
-      ? 'text-[15px] sm:text-[16px]'
-      : 'text-[13px] sm:text-sm';
+      ? 'text-[18px]'
+      : 'text-[16px]';
 
   // 1. SYSTEM MESSAGES / GOD ANNOUNCEMENTS
   if (message.is_system) {
@@ -112,7 +116,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       onClick={() => {
         if (isSelectMode) onToggleSelect?.(message.id);
       }}
-      className={`group flex items-center gap-3 my-1 px-3 sm:px-4 rounded-xl transition-colors ${
+      className={`group flex items-center gap-2 px-1 sm:px-4 rounded-xl transition-colors ${
         isSelectMode ? 'cursor-pointer hover:bg-orange-500/5 select-none' : ''
       } ${
         isSelectMode && isSelected ? 'bg-[#FF7A00]/10 dark:bg-[#FF7A00]/15' : ''
@@ -181,7 +185,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             onOpenContextMenu?.(e, message);
           }
         }}
-        className={`relative max-w-[85%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 text-sm shadow-sm transition-all ${
+        className={`relative max-w-[88%] sm:max-w-[74%] rounded-2xl px-3.5 py-2 text-sm shadow-sm min-w-0 transition-all ${
           isSelectMode ? 'cursor-pointer select-none' : 'cursor-pointer sm:cursor-default'
         } ${
           isSelected
@@ -190,12 +194,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 ? 'bg-amber-100 dark:bg-[#b85200] border-orange-400'
                 : 'bg-zinc-100 dark:bg-[#2b2b36] border-orange-400')
             : isOutgoing
-            ? 'bg-[#FFEADC] dark:bg-[#994200] text-zinc-900 dark:text-zinc-50 rounded-br-none border border-orange-200/50 dark:border-orange-600/30'
-            : 'bg-white dark:bg-[#212127] text-zinc-900 dark:text-zinc-100 rounded-bl-none border border-zinc-200/60 dark:border-[#2C2C35]'
+            ? 'bg-[#FFEADC] dark:bg-[#994200] text-zinc-900 dark:text-zinc-50 border border-orange-200/50 dark:border-orange-600/30'
+            : 'bg-white dark:bg-[#212127] text-zinc-900 dark:text-zinc-100 border border-zinc-200/60 dark:border-[#2C2C35]'
         }`}
       >
         {/* Sender info for group chats */}
-        {!isOutgoing && message.sender && (
+        {showSender && !isOutgoing && message.sender && (
           <div
             onClick={(e) => {
               if (isSelectMode) {
@@ -284,14 +288,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
         {/* Content */}
         {message.content && (
-          <p className={`whitespace-pre-wrap leading-relaxed break-words ${textSizeClass}`}>
+          <p className={`whitespace-pre-wrap leading-[1.45] break-words select-text ${textSizeClass}`}>
             {message.content}
           </p>
         )}
 
         {/* Footer info: TTL 14 Days + Time + Delivery ticks */}
         <div
-          className={`flex items-center justify-end gap-1.5 mt-1 text-[10px] select-none ${
+          className={`flex items-center justify-end gap-1.5 mt-1 text-[11px] select-none ${
             isOutgoing
               ? 'text-zinc-600 dark:text-orange-200/75'
               : 'text-zinc-400 dark:text-zinc-400'
@@ -307,7 +311,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             </span>
           )}
 
-          <span className="font-mono">{formatMessageTime(message.created_at)}</span>
+          <span className="tabular-nums">{formatMessageTime(message.created_at)}</span>
 
           {isOutgoing && message.delivery_status && (
             message.delivery_status === 'sending' ? (
@@ -363,7 +367,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         )}
 
         {/* Message Bubble Tails SVG */}
-        {isOutgoing ? (
+        {groupedWithNext ? null : isOutgoing ? (
           <div className="absolute right-[-7px] bottom-0 w-2 h-3 overflow-hidden pointer-events-none">
             <svg viewBox="0 0 8 12" className="w-2 h-3 fill-[#FFEADC] dark:fill-[#994200]">
               <path d="M0 0 L8 12 L0 12 Z" />

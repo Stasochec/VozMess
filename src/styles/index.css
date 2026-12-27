@@ -4,8 +4,12 @@
 
 @layer base {
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
   }
+
+  :root.dark { color-scheme: dark; }
+
+  input, textarea { user-select: text; }
 
   html, body {
     margin: 0;
@@ -53,3 +57,14 @@
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }
+
+/* Vozduxan chat background, kept intentionally subtle behind text and media. */
+.chat-wallpaper {
+  background-color: #f8f3ed;
+  background-image: radial-gradient(circle at 15% 20%, rgb(255 122 0 / 7%), transparent 42%), radial-gradient(circle at 85% 80%, rgb(255 168 73 / 8%), transparent 45%);
+}
+.dark .chat-wallpaper {
+  background-color: #111115;
+  background-image: radial-gradient(circle at 15% 20%, rgb(255 122 0 / 5%), transparent 48%), radial-gradient(circle at 85% 80%, rgb(255 168 73 / 4%), transparent 45%);
+}
+.scrollbar-gutter-stable { scrollbar-gutter: stable; }

@@ -68,7 +68,7 @@ export const AuthScreen: React.FC = () => {
         {/* Brand Header */}
         <div className="px-6 pt-8 pb-5 text-center bg-gradient-to-b from-[#25150A] to-[#16161C] border-b border-[#291F18]">
           <div className="flex justify-center mb-3">
-            <Logo size="lg" variant="full" />
+            <Logo size="lg" variant="full" onDarkBackground />
           </div>
           <p className="text-xs text-zinc-400 mt-2">
             Скоростной веб-мессенджер с автоудалением сообщений 14 дней
