@@ -35,6 +35,9 @@ export interface Message {
   content: string | null;
   media_url?: string | null;
   media_type?: string | null;
+  media_name?: string | null;
+  media_size?: number | null;
+  forwarded_from_name?: string | null;
   is_system: boolean;
   created_at: string;
   expires_at: string;

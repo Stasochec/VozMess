@@ -47,7 +47,7 @@ interface ChatState {
   fetchChats: () => Promise<void>;
   fetchMessages: (chatId: string) => Promise<void>;
   markChatRead: (chatId: string, messageId?: string) => Promise<boolean>;
-  sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null) => boolean;
+  sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null, attachment?: { name: string; size: number }) => boolean;
   retryMessage: (messageId: string) => Promise<void>;
   editMessage: (messageId: string, newContent: string) => Promise<boolean>;
   deleteMessage: (messageId: string) => Promise<boolean>;
@@ -393,13 +393,14 @@ export const useChatStore = create<ChatState>((set, get) => {
       return true;
     },
 
-    sendMessage: (chatId, content, mediaUrl, mediaType, replyToId) => {
+    sendMessage: (chatId, content, mediaUrl, mediaType, replyToId, attachment) => {
       const accountId = get().accountId;
       if (!belongsToSession(accountId) || !get().chats.some(c => c.id === chatId) || (!content.trim() && !mediaUrl)) return false;
       const reply = (get().history[chatId] || []).find(m => m.id === replyToId);
       const message: Message = {
         id: crypto.randomUUID(), chat_id: chatId, sender_id: accountId!,
         content: content.trim() || null, media_url: mediaUrl || null, media_type: mediaType || null,
+        media_name: attachment?.name || null, media_size: attachment?.size ?? null,
         is_system: false, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + lifetime).toISOString(),
         is_read: false, sender: useAuthStore.getState().profile || undefined, reply_to_id: replyToId || null,
         reply_to: reply ? { id: reply.id, content: reply.content, media_type: reply.media_type, sender: reply.sender } : null,
@@ -431,6 +432,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         const payload = {
           id: message.id, chat_id: message.chat_id, sender_id: message.sender_id, content: message.content,
           media_url: message.media_url || null, media_type: message.media_type || null,
+          ...(message.media_name ? { media_name: message.media_name, media_size: message.media_size } : {}),
           expires_at: message.expires_at, ...(message.reply_to_id ? { reply_to_id: message.reply_to_id } : {}),
         };
         let { data, error } = await supabase.from('messages').insert(payload).select(select).single();

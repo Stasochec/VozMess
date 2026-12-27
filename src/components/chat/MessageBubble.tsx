@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, CheckCheck, Clock, Trash2, ZoomIn, FileText, Reply } from 'lucide-react';
 import { Message, Profile } from '@/types';
 import { formatMessageTime, getRemainingTTL } from '@/lib/dateUtils';
-import { resolveMediaUrl } from '@/lib/storage';
+import { resolveMediaUrl, formatFileSize } from '@/lib/storage';
 import { UserBadges } from '@/components/ui/Badges';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
@@ -24,7 +24,8 @@ interface MessageBubbleProps {
     mediaType?: string | null,
     caption?: string | null,
     senderName?: string,
-    createdAt?: string
+    createdAt?: string,
+    fileName?: string | null
   ) => void;
   onOpenContextMenu?: (e: React.MouseEvent, message: Message) => void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
@@ -222,6 +223,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
+        {message.forwarded_from_name && <p className="text-[11px] text-orange-600 dark:text-orange-300 font-semibold mb-2 break-words">Переслано от {message.forwarded_from_name}</p>}
+
         {/* Reply quote (if this message is a reply) */}
         {message.reply_to && (
           <div className="mb-2 pl-2 border-l-2 border-[#FF7A00] bg-black/5 dark:bg-black/10 rounded py-1 px-2 text-xs">
@@ -244,23 +247,25 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 onToggleSelect?.(message.id);
                 return;
               }
+              if (!resolvedMediaUrl) return;
               onOpenMedia?.(
-                resolvedMediaUrl || message.media_url!,
+                resolvedMediaUrl,
                 message.media_type,
                 message.content,
                 message.sender?.display_name,
-                message.created_at
+                message.created_at,
+                message.media_name
               );
             }}
             className="mb-2 rounded-xl overflow-hidden cursor-pointer relative group/img bg-black/5 dark:bg-black/25 max-w-full"
-            title="Нажмите, чтобы открыть фото на весь экран"
+            title="Открыть вложение"
           >
             {message.media_type === 'file' ? (
               <div className="p-3 flex items-center gap-2.5 bg-black/10 dark:bg-black/30 rounded-xl hover:bg-black/20 transition-colors">
                 <FileText className="w-6 h-6 text-[#FF7A00]" />
                 <div className="min-w-0">
-                  <span className="text-xs font-semibold block truncate">Файл во вложении</span>
-                  <span className="text-[10px] text-zinc-400">Нажмите для просмотра</span>
+                  <span className="text-xs font-semibold block truncate">{message.media_name || 'Файл во вложении'}</span>
+                  <span className="text-[10px] text-zinc-400">{resolvedMediaUrl ? `${message.media_size != null ? formatFileSize(message.media_size) + ' · ' : ''}Открыть` : 'Вложение недоступно'}</span>
                 </div>
               </div>
             ) : resolvedMediaUrl ? (

@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 
 export const CHAT_MEDIA_BUCKET = 'chat-media';
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const SIGNED_URL_TTL_SECONDS = 15 * 60;
 
 export const resolveMediaUrl = async (value?: string | null, expiresAt?: string): Promise<string | null> => {
@@ -19,3 +20,28 @@ export const resolveMediaUrl = async (value?: string | null, expiresAt?: string)
 
 export const buildMediaPath = (chatId: string, userId: string, fileName: string) =>
   chatId + '/' + userId + '/' + fileName;
+
+export const mediaExtension = (name: string) => name.match(/\.([a-zA-Z0-9]{1,12})$/)?.[1].toLowerCase() || 'bin';
+
+export const formatFileSize = (bytes: number) => bytes >= 1024 * 1024
+  ? `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
+  : bytes >= 1024 ? `${Math.ceil(bytes / 1024)} КБ` : `${bytes} Б`;
+
+export const storageMediaPath = (value: string) => {
+  const prefix = '/storage/v1/object/public/chat-media/';
+  const path = value.includes(prefix) ? value.split(prefix)[1] : value;
+  return /^https?:\/\//i.test(path) ? null : path;
+};
+
+export async function downloadMedia(url: string, name: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Файл недоступен');
+  const blobUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = name.replace(/[\\/\x00-\x1f]/g, '_').slice(0, 255) || 'attachment';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+}

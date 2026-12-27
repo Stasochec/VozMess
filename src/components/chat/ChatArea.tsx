@@ -11,6 +11,7 @@ import {
   Clock,
   X,
   FileImage,
+  FileText,
   UploadCloud,
   AlertCircle,
   Pin,
@@ -28,6 +29,7 @@ import { UserBadges } from '@/components/ui/Badges';
 import { MessageBubble } from './MessageBubble';
 import { MediaViewerModal } from './MediaViewerModal';
 import { MessageContextMenu } from './MessageContextMenu';
+import { ForwardMessageModal } from './ForwardMessageModal';
 import { Logo } from '@/components/ui/Logo';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { compressImage, CompressResult } from '@/utils/imageCompressor';
@@ -37,7 +39,7 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { usePresenceStore } from '@/store/usePresenceStore';
 import { soundEffects } from '@/lib/soundUtils';
 import { formatLastSeen, formatMessageDay } from '@/lib/dateUtils';
-import { CHAT_MEDIA_BUCKET, buildMediaPath } from '@/lib/storage';
+import { CHAT_MEDIA_BUCKET, buildMediaPath, MAX_ATTACHMENT_BYTES, mediaExtension, formatFileSize } from '@/lib/storage';
 import { AnimatePresence } from 'framer-motion';
 
 const typingChannelRemovals = new Map<string, Promise<unknown>>();
@@ -84,6 +86,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const searchTarget = searchMatches[Math.min(searchIndex, Math.max(0, searchMatches.length - 1))]?.id;
   const [editContent, setEditContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
@@ -109,6 +112,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     caption?: string | null;
     senderName?: string;
     createdAt?: string;
+    fileName?: string | null;
   } | null>(null);
 
   // Context Menu State (Telegram PKM / Mobile Tap)
@@ -320,6 +324,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // Process and compress chosen file (from input, paste, or drag & drop)
   const processSelectedFile = async (file: File) => {
     if (uploadingRef.current) return;
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setUploadErrorMsg('Максимальный размер вложения — 25 МБ.');
+      return;
+    }
     const request = ++attachmentRequest.current;
     setUploadErrorMsg(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -327,7 +335,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setPreviewUrl(null);
     setCompressionInfo(null);
 
-    if (file.type.startsWith('image/')) {
+    if (['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setIsCompressing(true);
       try {
         const res: CompressResult = await compressImage(file, 1280, 0.8);
@@ -357,6 +365,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       processSelectedFile(file);
     }
@@ -407,7 +416,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     e.preventDefault();
     setIsDraggingOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
+    if (file) {
       processSelectedFile(file);
     }
   };
@@ -551,17 +560,19 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           setUploadErrorMsg('Для отправки вложения нужно подключение к интернету.');
           return;
         }
-        const fileExt = selectedFile.name.split('.').pop() || 'webp';
+        const fileExt = mediaExtension(selectedFile.name);
         const filePath = buildMediaPath(chatId, user.id, crypto.randomUUID() + '.' + fileExt);
         const { error: uploadError } = await supabase.storage.from(CHAT_MEDIA_BUCKET).upload(filePath, selectedFile, {
-          contentType: selectedFile.type, upsert: false,
+          contentType: selectedFile.type || 'application/octet-stream', upsert: false,
         });
         if (uploadError) throw uploadError;
         mediaUrl = filePath;
-        mediaType = selectedFile.type.startsWith('image/') ? 'image' : 'file';
+        mediaType = /^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(selectedFile.type) ? 'image' : 'file';
       }
       if (useAuthStore.getState().user?.id !== user.id) return;
-      if (!sendMessage(chatId, content, mediaUrl, mediaType, replyingMessage?.id)) {
+      if (!sendMessage(chatId, content, mediaUrl, mediaType, replyingMessage?.id, selectedFile ? {
+        name: selectedFile.name.slice(0, 255), size: selectedFile.size,
+      } : undefined)) {
         if (mountedRef.current) setUploadErrorMsg('Не удалось поставить сообщение в очередь.');
         return;
       }
@@ -649,10 +660,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             <UploadCloud className="w-8 h-8" />
           </div>
           <h3 className="font-extrabold text-base text-white drop-shadow">
-            Отпустите фото для быстрой отправки
+            Отпустите файл для отправки
           </h3>
           <p className="text-xs text-zinc-200 mt-1">
-            Изображение будет оптимизировано в WebP перед передачей
+            Максимальный размер 25 МБ
           </p>
         </div>
       )}
@@ -815,8 +826,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               isRead={activeChat.is_saved || Boolean(othersReadAt && new Date(msg.created_at) <= new Date(othersReadAt))}
               onToggleReaction={toggleReaction}
               onOpenUserProfile={onOpenUserProfile}
-              onOpenMedia={(url, type, caption, senderName, createdAt) =>
-                setViewingMedia({ url, type, caption, senderName, createdAt })
+              onOpenMedia={(url, type, caption, senderName, createdAt, fileName) =>
+                setViewingMedia({ url, type, caption, senderName, createdAt, fileName })
               }
               onOpenContextMenu={(e, m) =>
                 setContextMenu({
@@ -878,15 +889,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </div>
           ) : (
             <div className="flex items-center gap-3 min-w-0">
-              <img
+              {selectedFile && /^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(selectedFile.type) ? <img
                 src={previewUrl!}
                 alt="Preview"
                 className="w-12 h-12 object-cover rounded-xl border border-orange-400 shadow-xs flex-shrink-0"
-              />
+              /> : <FileText className="w-12 h-12 text-orange-500 shrink-0 p-2 bg-orange-500/10 rounded-xl" />}
               <div className="min-w-0">
                 <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 block truncate">
                   {selectedFile?.name || 'Фото готово к отправке'}
                 </span>
+                {!compressionInfo && selectedFile && <span className="text-[11px] text-zinc-400">{formatFileSize(selectedFile.size)}</span>}
                 {compressionInfo && (
                   <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                     <span className="text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
@@ -1042,14 +1054,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               type="file"
               ref={fileInputRef}
               onChange={handleFileChange}
-              accept="image/*"
               className="hidden"
             />
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="w-11 h-11 rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-[#FF7A00] hover:bg-zinc-100 dark:hover:bg-[#25252E] active:scale-95 transition-all flex items-center justify-center flex-shrink-0"
-              title="Прикрепить изображение (или вставьте Ctrl+V)"
+              title="Прикрепить файл"
             >
               <Paperclip className="w-5 h-5" />
             </button>
@@ -1068,7 +1079,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   editingMessage
                     ? 'Измените текст сообщения...'
                     : selectedFile
-                    ? 'Добавьте подпись к фото...'
+                    ? 'Добавьте подпись к файлу...'
                     : 'Сообщение…'
                 }
                 aria-label="Сообщение"
@@ -1113,6 +1124,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           caption={viewingMedia.caption}
           senderName={viewingMedia.senderName}
           createdAt={viewingMedia.createdAt}
+          fileName={viewingMedia.fileName}
           onClose={() => setViewingMedia(null)}
         />
       )}
@@ -1135,6 +1147,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             }}
             onDelete={(id) => deleteMessage(id)}
             onSelect={handleStartSelect}
+            onForward={setForwardingMessage}
             onReact={async (msg, emoji) => {
               if (sendSoundEnabled) soundEffects.playSent();
               await toggleReaction(msg.id, emoji);
@@ -1142,6 +1155,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           />
         )}
       </AnimatePresence>
+      {forwardingMessage && <ForwardMessageModal message={forwardingMessage} onClose={() => setForwardingMessage(null)} />}
     </main>
   );
 };

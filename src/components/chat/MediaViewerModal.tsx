@@ -12,6 +12,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { formatChatDate, formatMessageTime } from '@/lib/dateUtils';
+import { downloadMedia } from '@/lib/storage';
 
 interface MediaViewerModalProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ interface MediaViewerModalProps {
   senderName?: string;
   createdAt?: string;
   caption?: string | null;
+  fileName?: string | null;
   onClose: () => void;
 }
 
@@ -30,6 +32,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   senderName,
   createdAt,
   caption,
+  fileName,
   onClose,
 }) => {
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -69,20 +72,9 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const handleDownload = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      const response = await fetch(mediaUrl);
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      const ext = mediaUrl.split('.').pop()?.split('?')[0] || (isImage ? 'webp' : 'bin');
-      link.download = `vozmess_${Date.now()}.${ext}`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(blobUrl);
+      await downloadMedia(mediaUrl, fileName || (isImage ? 'image.webp' : 'attachment'));
     } catch {
-      // Fallback: direct window open
-      window.open(mediaUrl ?? undefined, '_blank');
+      setHasError(true);
     }
   };
 
@@ -144,7 +136,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             </button>
 
             {/* Open in new tab */}
-            <a
+            {isImage && <a
               href={mediaUrl}
               target="_blank"
               rel="noreferrer"
@@ -152,7 +144,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               title="Открыть в новой вкладке"
             >
               <ExternalLink className="w-5 h-5" />
-            </a>
+            </a>}
 
             <button
               onClick={onClose}
@@ -170,7 +162,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
           }}
           className="flex-1 flex items-center justify-center p-2 sm:p-6 overflow-auto relative cursor-pointer"
         >
-          {isLoading && !hasError && (
+          {isImage && isLoading && !hasError && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 pointer-events-none">
               <span className="w-8 h-8 border-3 border-[#FF7A00] border-t-transparent rounded-full animate-spin" />
               <span className="text-xs text-zinc-400">Загрузка изображения...</span>
@@ -184,14 +176,14 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               <p className="text-xs text-zinc-400 mt-1">
                 Файл недоступен или срок его хранения истек (TTL 14 дней).
               </p>
-              <a
+              {isImage && <a
                 href={mediaUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="mt-3 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white rounded-xl transition-colors"
               >
                 Попробовать открыть напрямую
-              </a>
+              </a>}
             </div>
           ) : isImage ? (
             <div
@@ -218,7 +210,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               <FileText className="w-12 h-12 text-[#FF7A00] mb-3" />
               <h5 className="font-bold text-sm text-white">Документ / Файл</h5>
               <span className="text-xs text-zinc-400 mt-1 font-mono truncate max-w-xs">
-                {mediaUrl.split('/').pop()}
+                {fileName || 'Файл во вложении'}
               </span>
               <button
                 onClick={handleDownload}

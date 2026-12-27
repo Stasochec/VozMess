@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Message } from '@/types';
 import { formatChatDate, formatMessageTime } from '@/lib/dateUtils';
-import { resolveMediaUrl } from '@/lib/storage';
+import { resolveMediaUrl, downloadMedia } from '@/lib/storage';
 
 interface MessageContextMenuProps {
   message: Message;
@@ -31,6 +31,7 @@ interface MessageContextMenuProps {
   onReact?: (message: Message, emoji: string) => void;
   onSaveMedia?: (mediaUrl: string) => void;
   onSelect?: (message: Message) => void;
+  onForward?: (message: Message) => void;
 }
 
 export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
@@ -47,6 +48,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
   onReact,
   onSaveMedia,
   onSelect,
+  onForward,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -101,14 +103,8 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
       } else {
         const url = await resolveMediaUrl(message.media_url, message.expires_at);
         if (url) {
-          const link = document.createElement('a');
-          link.href = url;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          link.download = `media_${Date.now()}`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
+          try { await downloadMedia(url, message.media_name || 'attachment'); }
+          catch { window.alert('Не удалось скачать файл.'); }
         }
       }
     }
@@ -243,16 +239,17 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
           )}
 
           {/* Переслать */}
-          <button
+          {onForward && !message.is_system && !message.delivery_status && <button
             type="button"
             onClick={() => {
-              handleCopyText();
+              onForward(message);
+              onClose();
             }}
             className="w-full px-4 py-2 flex items-center gap-3 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-[#282834] transition-colors cursor-pointer"
           >
             <CornerUpRight className="w-4 h-4 text-zinc-500 dark:text-zinc-400 stroke-[2.2]" />
             <span>Переслать</span>
-          </button>
+          </button>}
 
           {/* Удалить */}
           {canDelete && (
