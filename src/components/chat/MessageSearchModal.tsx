@@ -1,3 +1,4 @@
+import { messagePreview } from '@/lib/messagePreview';
 import React, { useEffect, useRef, useState } from 'react';
 import { FileText, Image, Link2, Search, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -45,10 +46,10 @@ function Thumbnail({ item }: { item: SearchResult }) {
     : <span className="grid place-items-center aspect-square bg-zinc-500/10 rounded-lg"><Image className="w-6 h-6 text-zinc-400" /></span>;
 }
 
-export function MessageSearchModal({ chatId, onClose, initialQuery = '' }: { initialQuery?: string; chatId?: string; onClose: () => void }) {
+export function MessageSearchModal({ chatId, onClose, initialQuery = '', attachments = Boolean(chatId) }: { initialQuery?: string; attachments?: boolean; chatId?: string; onClose: () => void }) {
   const userId = useAuthStore(state => state.user?.id);
   const chats = useChatStore(state => state.chats);
-  const [kind, setKind] = useState<SearchKind>(chatId ? 'images' : 'all');
+  const [kind, setKind] = useState<SearchKind>(attachments ? 'images' : 'all');
   const [input, setInput] = useState(initialQuery);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [busy, setBusy] = useState(false);
@@ -116,15 +117,15 @@ export function MessageSearchModal({ chatId, onClose, initialQuery = '' }: { ini
   const visible = results.filter(item => Date.parse(item.expires_at) > now);
 
   return <div className="mobile-page search-page fixed inset-0 z-[95] bg-black/60 flex items-center justify-center p-3" onClick={onClose}>
-    <section role="dialog" aria-modal="true" aria-label={chatId ? 'Вложения чата' : 'Поиск сообщений'}
+    <section role="dialog" aria-modal="true" aria-label={attachments ? 'Вложения чата' : 'Поиск сообщений'}
       className="w-full max-w-lg max-h-[85dvh] flex flex-col rounded-2xl shadow-xl overflow-hidden bg-surface text-ink" onClick={e => e.stopPropagation()}>
       <header className="px-4 py-3 flex items-center justify-between border-b border-zinc-500/15">
-        <div className="min-w-0"><h2 className="font-bold">{chatId ? 'Вложения чата' : 'Поиск сообщений'}</h2>{chatId && <p className="text-xs text-zinc-500 truncate">{chatName(chatId)}</p>}</div>
+        <div className="min-w-0"><h2 className="font-bold">{attachments ? 'Вложения чата' : 'Поиск сообщений'}</h2>{chatId && <p className="text-xs text-zinc-500 truncate">{chatName(chatId)}</p>}</div>
         <button type="button" aria-label="Закрыть поиск" onClick={onClose} className="p-2"><X className="w-5 h-5" /></button>
       </header>
       <div className="px-4 py-3 space-y-3">
         <label className="flex items-center gap-2 rounded-xl px-3 bg-zinc-500/10"><Search className="w-4 h-4 text-zinc-500" />
-          <input value={input} onChange={e => setInput(e.target.value)} maxLength={200} autoFocus={!chatId} placeholder="Текст сообщения или имя файла" className="w-full min-w-0 py-3 outline-none bg-transparent text-sm" />
+          <input value={input} onChange={e => setInput(e.target.value)} maxLength={200} autoFocus={!attachments} placeholder="Текст сообщения или имя файла" className="w-full min-w-0 py-3 outline-none bg-transparent text-sm" />
           {input && <button onClick={() => setInput('')} aria-label="Очистить" className="p-1 text-zinc-500"><X className="w-4 h-4" /></button>}
         </label>
         <div className="flex gap-1.5 overflow-x-auto">{filters.map(filter => <button key={filter.id} onClick={() => setKind(filter.id)} className={`flex-1 px-1.5 py-2.5 rounded-lg text-[13px] font-medium whitespace-nowrap ${kind === filter.id ? 'text-accent bg-selected' : 'text-secondary hover:bg-hover'}`}>{filter.label}</button>)}</div>
@@ -137,7 +138,7 @@ export function MessageSearchModal({ chatId, onClose, initialQuery = '' }: { ini
             </button>
             : <button key={item.id} type="button" onClick={() => void openResult(item)} className="text-left flex items-center gap-3 w-full p-3 rounded-xl hover:bg-orange-500/10">
               <span className="w-9 h-9 shrink-0 grid place-items-center rounded-lg bg-orange-500/10 text-orange-500">{item.media_url ? <FileText className="w-5 h-5" /> : kind === 'links' ? <Link2 className="w-5 h-5" /> : <Search className="w-5 h-5" />}</span>
-              <span className="flex-1 min-w-0"><span className="flex justify-between gap-2 text-xs font-semibold"><span className="truncate">{chatId ? item.sender_name || 'Пользователь' : chatName(item.chat_id)}</span><span className="shrink-0 text-zinc-500 font-normal">{formatChatDate(item.created_at)}</span></span><span className="block truncate text-sm">{item.media_name || item.content || 'Вложение'}</span>{item.media_name && <span className="block text-[11px] text-zinc-500 truncate">{item.media_size != null ? formatFileSize(item.media_size) + ' · ' : ''}{item.content}</span>}</span>
+              <span className="flex-1 min-w-0"><span className="flex justify-between gap-2 text-xs font-semibold"><span className="truncate">{chatId ? item.sender_name || 'Пользователь' : chatName(item.chat_id)}</span><span className="shrink-0 text-zinc-500 font-normal">{formatChatDate(item.created_at)}</span></span><span className="block truncate text-sm">{item.media_name || messagePreview(item.content) || 'Вложение'}</span>{item.media_name && <span className="block text-[11px] text-zinc-500 truncate">{item.media_size != null ? formatFileSize(item.media_size) + ' · ' : ''}{messagePreview(item.content)}</span>}</span>
             </button>)}
         </div>}
         {error && <p role="alert" className="text-xs text-rose-500 text-center p-5">{error}</p>}

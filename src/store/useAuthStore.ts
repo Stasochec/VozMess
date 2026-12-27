@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import { User, Session } from '@supabase/supabase-js';
-import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured, recoveryRedirect } from '@/lib/supabase';
 import { Profile } from '@/types';
 
 let initialization: Promise<void> | null = null;
+let recoveryUserId: string | null = null;
 
 interface AuthState {
   user: User | null;
@@ -12,6 +13,10 @@ interface AuthState {
   isInitialLoading: boolean;
   isSubmitting: boolean;
   error: string | null;
+  recovery: 'none' | 'ready' | 'invalid' | 'complete';
+  resetPassword: (email: string) => Promise<{ error?: string }>;
+  updatePassword: (password: string) => Promise<{ error?: string }>;
+  closeRecovery: () => Promise<void>;
 
   init: () => Promise<void>;
   signIn: (identifier: string, pass: string) => Promise<{ success?: boolean; error?: string }>;
@@ -28,6 +33,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isInitialLoading: true,
   isSubmitting: false,
   error: null,
+  recovery: recoveryRedirect.requested ? 'invalid' : 'none',
 
   init: () => {
     if (initialization) return initialization;
@@ -53,12 +59,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       };
 
       try {
+        supabase.auth.onAuthStateChange((event, nextSession) => {
+          if (event === 'PASSWORD_RECOVERY' && nextSession) {
+            recoveryUserId = nextSession.user.id;
+            set({ recovery: 'ready' });
+          }
+          if (get().recovery === 'ready' && nextSession?.user.id !== recoveryUserId) {
+            recoveryUserId = null;
+            set({ recovery: 'invalid' });
+          }
+          if (event === 'SIGNED_OUT' && get().recovery === 'ready') set({ recovery: 'invalid' });
+          syncSession(nextSession);
+        });
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error) console.warn('Session check warning:', error.message);
         syncSession(session);
-        supabase.auth.onAuthStateChange((_event, nextSession) => {
-          syncSession(nextSession);
-        });
+        if (!error && recoveryRedirect.accessToken && session?.access_token === recoveryRedirect.accessToken) {
+          recoveryUserId = session.user.id;
+          set({ recovery: 'ready' });
+        }
+        recoveryRedirect.accessToken = null;
+        if (recoveryRedirect.requested) {
+          // Remove consumed/expired links without retaining credentials in navigation history.
+          window.history.replaceState(null, '', window.location.pathname + window.location.search + '#/');
+        }
       } catch (error) {
         console.error('Auth initialization error:', error);
       } finally {
@@ -66,6 +90,42 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     })();
     return initialization;
+  },
+
+  resetPassword: async email => {
+    set({ isSubmitting: true, error: null });
+    try {
+      const redirectTo = new URL('./', window.location.href).href;
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+      return error ? { error: 'Не удалось отправить письмо. Попробуйте чуть позже.' } : {};
+    } catch {
+      return { error: 'Нет подключения. Повторите попытку.' };
+    } finally {
+      set({ isSubmitting: false });
+    }
+  },
+
+  updatePassword: async password => {
+    if (get().recovery !== 'ready' || !get().session || get().session?.user.id !== recoveryUserId) return { error: 'Ссылка восстановления недействительна.' };
+    set({ isSubmitting: true });
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) return { error: error.message };
+      recoveryUserId = null;
+      set({ recovery: 'complete' });
+      await supabase.auth.signOut({ scope: 'local' });
+      return {};
+    } catch {
+      return { error: 'Не удалось изменить пароль. Повторите попытку.' };
+    } finally {
+      set({ isSubmitting: false });
+    }
+  },
+
+  closeRecovery: async () => {
+    if (get().recovery === 'ready') await get().signOut();
+    recoveryUserId = null;
+    set({ recovery: 'none', error: null });
   },
 
   signIn: async (identifier, password) => {

@@ -1,3 +1,4 @@
+import { messagePreview } from '@/lib/messagePreview';
 import React, { useRef, useState } from 'react';
 import { Bookmark, Search, X } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
@@ -90,7 +91,7 @@ export function ForwardMessageModal({ messages, onClose, onSuccess }: { messages
         <button aria-label="Закрыть" disabled={busy} onClick={onClose} className="p-2"><X className="w-5 h-5" /></button>
       </header>
       <div className="px-4 py-3 border-b border-zinc-500/15">
-        <p className="text-xs text-zinc-400 truncate mb-2">{messages.length === 1 ? messages[0].content || messages[0].media_name || 'Вложение' : 'Выбрано сообщений: ' + messages.length}</p>
+        <p className="text-xs text-zinc-400 truncate mb-2">{messages.length === 1 ? messagePreview(messages[0].content) || messages[0].media_name || 'Вложение' : 'Выбрано сообщений: ' + messages.length}</p>
         <label className="flex items-center gap-2 px-3 rounded-xl bg-zinc-500/10"><Search className="w-4 h-4 text-zinc-400" /><input autoFocus value={search} onChange={e => setSearch(e.target.value)} placeholder="Кому переслать?" className="py-3 bg-transparent min-w-0 flex-1 outline-none text-sm" /></label>
       </div>
       <div className="max-h-[45vh] overflow-y-auto p-2">

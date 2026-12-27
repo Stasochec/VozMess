@@ -1,13 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { Sidebar } from '@/components/sidebar/Sidebar';
 import { ChatArea } from '@/components/chat/ChatArea';
-import { GodAdminPanel } from '@/components/admin/GodAdminPanel';
-import { ProfileModal } from '@/components/auth/ProfileModal';
-import { SettingsModal } from '@/components/settings/SettingsModal';
-import { NewChatModal } from '@/components/chat/NewChatModal';
-import { UserProfileModal } from '@/components/profile/UserProfileModal';
-import { GroupProfileModal } from '@/components/profile/GroupProfileModal';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { ConfigErrorScreen } from '@/components/ui/ConfigErrorScreen';
 import { Logo } from '@/components/ui/Logo';
@@ -20,9 +14,16 @@ import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { useMobileViewport } from '@/lib/useMobileViewport';
 import { Profile, Chat } from '@/types';
 
+const GodAdminPanel = lazy(() => import('@/components/admin/GodAdminPanel').then(module => ({ default: module.GodAdminPanel })));
+const ProfileModal = lazy(() => import('@/components/auth/ProfileModal').then(module => ({ default: module.ProfileModal })));
+const SettingsModal = lazy(() => import('@/components/settings/SettingsModal').then(module => ({ default: module.SettingsModal })));
+const NewChatModal = lazy(() => import('@/components/chat/NewChatModal').then(module => ({ default: module.NewChatModal })));
+const UserProfileModal = lazy(() => import('@/components/profile/UserProfileModal').then(module => ({ default: module.UserProfileModal })));
+const GroupProfileModal = lazy(() => import('@/components/profile/GroupProfileModal').then(module => ({ default: module.GroupProfileModal })));
+
 function MessengerScreen() {
   useMobileViewport();
-  const { init: initAuth, user, isInitialLoading } = useAuthStore();
+  const { init: initAuth, user, isInitialLoading, recovery } = useAuthStore();
   const { fetchChats, startSession, stopSession, activeChatId, setActiveChatId, accountId } =
     useChatStore();
   const { theme } = useThemeStore();
@@ -59,7 +60,7 @@ function MessengerScreen() {
 
   // When user is authenticated, load chats and subscribe to realtime stream
   useEffect(() => {
-    if (user && isSupabaseConfigured()) {
+    if (user && recovery === 'none' && isSupabaseConfigured()) {
       startSession(user.id);
       initPresence(user.id);
     }
@@ -68,7 +69,7 @@ function MessengerScreen() {
       stopSession();
       cleanupPresence();
     };
-  }, [user?.id]);
+  }, [user?.id, recovery]);
 
   useEffect(() => {
     setIsGodPanelOpen(false);
@@ -77,7 +78,7 @@ function MessengerScreen() {
     setIsNewChatOpen(false);
     setSelectedUserProfile(null);
     setSelectedGroupChat(null);
-  }, [user?.id]);
+  }, [user?.id, recovery]);
 
   useEffect(() => {
     document.title = user && accountId === user.id && unreadCount ? `(${unreadCount > 999 ? '999+' : unreadCount}) Vozduxan` : 'Vozduxan';
@@ -86,7 +87,7 @@ function MessengerScreen() {
 
   // Support Telegram-style group invite links (#group=<chat_id>)
   useEffect(() => {
-    if (!user || !isSupabaseConfigured()) return;
+    if (!user || recovery !== 'none' || !isSupabaseConfigured()) return;
 
     const currentUserId = user.id;
     let cancelled = false;
@@ -115,7 +116,7 @@ function MessengerScreen() {
     void handleHashChange();
     window.addEventListener('hashchange', handleHashChange);
     return () => { cancelled = true; window.removeEventListener('hashchange', handleHashChange); };
-  }, [user?.id]);
+  }, [user?.id, recovery]);
 
   // 1. STRICT CONFIGURATION CHECK
   // If Supabase credentials are missing or invalid, block access and show config screen
@@ -139,8 +140,8 @@ function MessengerScreen() {
   }
 
   // 3. STRICT AUTH GATE: NO ACCESS WITHOUT VALID LOGGED IN SESSION
-  if (!user) {
-    return <AuthScreen />;
+  if (!user || recovery !== 'none') {
+    return <AuthScreen key={recovery} />;
   }
 
   if (accountId !== user.id) {
@@ -179,7 +180,7 @@ function MessengerScreen() {
       </div>
 
       {inviteError && <div role="alert" className="fixed z-50 bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md flex items-center gap-3 rounded-xl bg-surface border border-orange-500/40 p-4 text-sm shadow-xl"><span className="flex-1">{inviteError}</span><button onClick={() => setInviteError(null)} className="font-semibold text-orange-400">Закрыть</button></div>}
-      {/* Modals */}
+      <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-black/30" role="status"><span className="w-7 h-7 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" aria-label="Загрузка" /></div>}>
       {isGodPanelOpen && (
         <GodAdminPanel isOpen={isGodPanelOpen} onClose={() => setIsGodPanelOpen(false)} />
       )}
@@ -221,6 +222,7 @@ function MessengerScreen() {
           }}
         />
       )}
+      </Suspense>
     </div>
   );
 }

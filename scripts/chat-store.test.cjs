@@ -53,6 +53,7 @@ function harness() {
       eq(k, v) { query.filters[k] = v; return this; },
       neq(k, v) { query.filters['not_' + k] = v; return this; },
       gt() { return this; },
+      or(value) { query.cursor = value; return this; },
       order() { return this; },
       limit() { return this; },
       range(from, to) { query.range = [from, to]; return this; },
@@ -81,6 +82,7 @@ function harness() {
   };
   const imports = {
     zustand: require('zustand'),
+    '@/lib/messagePreview': { messagePreview: text => text || '' },
     '@/lib/supabase': { supabase, isSupabaseConfigured: () => true },
     './useAuthStore': { useAuthStore: { getState: () => ({ user, profile: null }) } },
     './useSettingsStore': { useSettingsStore: { getState: () => ({ soundEnabled: false }) } },
@@ -237,17 +239,55 @@ test('offline outbox is restored on reload and cleared when switching accounts',
   assert.equal(storage.has('vozduxan_outbox_me'), false);
 });
 
-test('history loads all pages instead of dropping messages beyond the server limit', async () => {
+test('history opens with the latest page and loads older messages using a stable cursor', async () => {
   const { store, handlers, calls } = harness();
-  const records = Array.from({ length: 510 }, (_, i) => ({
+  const records = Array.from({ length: 145 }, (_, i) => ({
     ...row('A', String(i)), created_at: new Date(Date.now() - i * 1000).toISOString(),
   }));
-  handlers.messages = q => ({ data: records.slice(q.range[0], q.range[1] + 1), error: null });
+  handlers.messages = q => {
+    const cursor = q.cursor?.match(/id\.lt\.([^),]+)/)?.[1];
+    const offset = cursor === undefined ? 0 : Number(cursor) + 1;
+    return { data: records.slice(offset, offset + 60), error: null };
+  };
   store.setState({ activeChatId: 'A' });
   await store.getState().fetchMessages('A');
-  assert.equal(store.getState().messages.length, 510);
+  assert.equal(store.getState().messages.length, 60);
+  assert.equal(store.getState().hasOlder.A, true);
+  assert.equal(calls.filter(c => c.table === 'messages').length, 1);
+  await store.getState().fetchMessages('A', true);
+  assert.equal(store.getState().messages.length, 120);
+  await store.getState().fetchMessages('A', true);
+  assert.equal(store.getState().messages.length, 145);
   assert.equal(store.getState().messages.at(-1).id, '0');
-  assert.equal(calls.filter(c => c.table === 'messages').length, 3);
+  assert.equal(store.getState().hasOlder.A, false);
+  store.getState().stopSession();
+});
+
+test('opening an old search result loads the required history pages', async () => {
+  const { store, handlers } = harness();
+  const records = Array.from({ length: 130 }, (_, i) => ({
+    ...row('A', String(i)), created_at: new Date(Date.now() - i * 1000).toISOString(),
+  }));
+  handlers.messages = q => {
+    const cursor = q.cursor?.match(/id\.lt\.([^),]+)/)?.[1];
+    const offset = cursor === undefined ? 0 : Number(cursor) + 1;
+    return { data: records.slice(offset, offset + 60), error: null };
+  };
+  store.getState().openMessage('A','128');
+  await flush();
+  assert.ok(store.getState().messages.find(m => m.id === '128'));
+  assert.equal(store.getState().messageTarget.messageId, '128');
+  store.getState().stopSession();
+});
+
+test('pin updates retain the other server-confirmed pins', async () => {
+  const { store, handlers } = harness();
+  handlers.set_chat_message_pin = args => ({
+    data: {success: true, pinned_message_id: 'other', pinned_message_ids: ['other']}, error: null,
+  });
+  store.setState({activeChatId: 'A', chats: [{...chat('A'), pinned_message_ids: ['first','other']}]});
+  assert.equal(await store.getState().setPinnedMessage('A','first',false), true);
+  assert.deepEqual(store.getState().chats[0].pinned_message_ids, ['other']);
   store.getState().stopSession();
 });
 

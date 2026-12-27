@@ -66,6 +66,7 @@ export interface Chat {
   is_saved?: boolean;
   my_role?: ChatMember['role'];
   pinned_message_id?: string | null;
+  pinned_message_ids?: string[];
   created_at: string;
   updated_at: string;
   last_message?: Message | null;

@@ -24,7 +24,9 @@ import {
   Trash2,
   CheckSquare,
   Megaphone,
+  Type, Bold, Italic, Strikethrough, Code, EyeOff,
 } from 'lucide-react';
+import { messagePreview } from '@/lib/messagePreview';
 import { useChatStore, canPostInChat } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '@/components/ui/Avatar';
@@ -81,6 +83,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     isLoadingMessages,
     messageTarget,
     clearMessageTarget,
+    fetchMessages,
+    openMessage,
+    loadingOlder,
+    hasOlder,
   } = useChatStore();
   const { user, profile } = useAuthStore();
   const { sendOnEnter, sendSoundEnabled } = useSettingsStore();
@@ -88,11 +94,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const [showSearch, setShowSearch] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
-  const [messageSearch, setMessageSearch] = useState("");
-  const [searchIndex, setSearchIndex] = useState(0);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
-  const searchMatches = messageSearch.trim() ? messages.filter(m => (m.content || '').toLocaleLowerCase().includes(messageSearch.trim().toLocaleLowerCase()) || (m.media_name || '').toLocaleLowerCase().includes(messageSearch.trim().toLocaleLowerCase())).reverse() : [];
-  const searchTarget = searchMatches[Math.min(searchIndex, Math.max(0, searchMatches.length - 1))]?.id;
   const [editContent, setEditContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [forwardingMessages, setForwardingMessages] = useState<Message[] | null>(null);
@@ -136,12 +138,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const inputContent = editingMessage ? editContent : drafts[activeChatId || ''] || '';
   const [replyingMessage, setReplyingMessage] = useState<Message | null>(null);
-  const [pinnedMessage, setPinnedMessage] = useState<Message | null>(null);
+  const [pinRecords, setPinRecords] = useState<Message[]>([]);
+  const [pinIndex, setPinIndex] = useState(0);
+  const [showPins, setShowPins] = useState(false);
+  const [showFormatting, setShowFormatting] = useState(false);
+  const [mentionMembers, setMentionMembers] = useState<Profile[]>([]);
+  const [cursorPosition, setCursorPosition] = useState(0);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const reduceMotion = useReducedMotion();
   const scrollBehavior = reduceMotion ? 'instant' : 'smooth';
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
+  const backGesture = useRef<{ x: number; y: number } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(!messageTarget);
@@ -157,11 +165,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const activeChat = chats.find((c) => c.id === activeChatId);
   const canPost = canPostInChat(activeChat);
+  const pinIds = activeChat?.pinned_message_ids ?? (activeChat?.pinned_message_id ? [activeChat.pinned_message_id] : []);
+  const pinKey = pinIds.join(',');
+  const pinnedMessages = pinIds.map(id => messages.find(m => m.id === id) || pinRecords.find(m => m.id === id)).filter((m): m is Message => Boolean(m && Date.parse(m.expires_at) > Date.now()));
+  const pinnedMessage = pinnedMessages[pinIndex % Math.max(1, pinnedMessages.length)];
+  const mentionMatch = inputContent.slice(0, cursorPosition).match(/(?:^|\s)@([a-zA-Z0-9_]{0,24})$/);
+  const mentionSuggestions = mentionMatch ? (activeChat?.type === 'direct' && activeChat.other_user ? [activeChat.other_user] : mentionMembers).filter(p => !p.is_hidden && p.id !== user?.id && p.username.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 6) : [];
   const canPin = activeChat?.type === 'direct' || activeChat?.my_role === 'owner' || activeChat?.my_role === 'admin';
 
   const jumpToMessage = (id: string) => {
     const target = document.getElementById('message-' + id);
-    if (!target) return;
+    if (!target) { if (activeChatId) openMessage(activeChatId, id); return; }
     atBottomRef.current = false;
     setHighlightedMessageId(id);
     target.scrollIntoView({ block: 'center', behavior: scrollBehavior });
@@ -180,12 +194,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     const timer = setTimeout(() => setHighlightedMessageId(null), 2200);
     return () => clearTimeout(timer);
   }, [highlightedMessageId]);
-
-  useEffect(() => {
-    if (!showSearch || !searchTarget || isLoadingMessages) return;
-    atBottomRef.current = false;
-    document.getElementById("message-" + searchTarget)?.scrollIntoView({ block: "center", behavior: scrollBehavior });
-  }, [showSearch, searchTarget, isLoadingMessages]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -240,6 +248,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             return true;
           });
           setGroupMemberCount(visible.length);
+          setMentionMembers(visible.map(item => (item as unknown as { profiles: Profile }).profiles));
         }
       } catch (e) {
         console.warn('Failed to load group member count:', e);
@@ -358,12 +367,28 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     return () => resize.disconnect();
   }, [activeChat?.id, showSearch, messageTarget]);
 
+  const loadPrevious = async () => {
+    const list = messageListRef.current;
+    if (!list || !activeChatId || !hasOlder[activeChatId] || useChatStore.getState().loadingOlder) return;
+    const first = list.querySelector<HTMLElement>('[id^="message-"]');
+    const oldTop = first?.getBoundingClientRect().top;
+    atBottomRef.current = false;
+    list.style.overflowAnchor = 'none';
+    await fetchMessages(activeChatId, true);
+    requestAnimationFrame(() => {
+      if (!list.isConnected) return;
+      if (first?.isConnected && oldTop !== undefined) list.scrollTop += first.getBoundingClientRect().top - oldTop;
+      list.style.overflowAnchor = '';
+    });
+  };
+
   const handleMessageScroll = () => {
     const list = messageListRef.current;
     if (!list) return;
     atBottomRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     setAwayFromLatest(!atBottomRef.current);
     if (atBottomRef.current) void markVisibleRead();
+    else if (list.scrollTop < 80 && !loadingOlder && !messageTarget && !showSearch) void loadPrevious();
   };
 
   const jumpToLatest = () => {
@@ -372,15 +397,50 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: scrollBehavior });
   };
 
-  // Load the pinned message from the chat record
+  // Pins outside the loaded history only need their own preview rows.
   useEffect(() => {
-    if (!activeChat?.pinned_message_id) {
-      setPinnedMessage(null);
-      return;
-    }
-    const pinned = messages.find((m) => m.id === activeChat.pinned_message_id);
-    setPinnedMessage(pinned || null);
-  }, [activeChat?.pinned_message_id, messages]);
+    setPinIndex(0);
+    if (!activeChatId || !pinKey) { setPinRecords([]); return; }
+    let current = true;
+    void supabase.from('messages').select('*').eq('chat_id', activeChatId)
+      .in('id', pinKey.split(',')).gt('expires_at', new Date().toISOString())
+      .then(({ data, error }) => { if (current && !error) setPinRecords((data || []) as Message[]); });
+    return () => { current = false; };
+  }, [activeChatId, pinKey]);
+
+  const selectMention = (username: string) => {
+    const pos = cursorPosition;
+    const start = mentionMatch ? pos - mentionMatch[1].length - 1 : pos;
+    const value = inputContent.slice(0, start) + '@' + username + ' ' + inputContent.slice(pos);
+    if (value.length > 100000) return;
+    updateInput(value);
+    const caret = start + username.length + 2;
+    setCursorPosition(caret);
+    requestAnimationFrame(() => { textareaRef.current?.focus(); textareaRef.current?.setSelectionRange(caret, caret); });
+  };
+
+  const openMention = async (username: string) => {
+    const member = mentionMembers.find(p => p.username.toLowerCase() === username) ||
+      (activeChat?.other_user?.username.toLowerCase() === username ? activeChat.other_user : undefined);
+    if (member && !member.is_hidden) { onOpenUserProfile?.(member); return; }
+    if (!isSupabaseConfigured()) return;
+    const { data, error } = await supabase.from('profiles').select('*').eq('username', username).maybeSingle();
+    if (mountedRef.current && !error && data && !data.is_hidden) onOpenUserProfile?.(data);
+  };
+
+  const formatSelection = (marker: string) => {
+    const input = textareaRef.current;
+    if (!input) return;
+    const start = input.selectionStart, end = input.selectionEnd;
+    const selected = inputContent.slice(start, end);
+    const value = inputContent.slice(0, start) + marker + selected + marker + inputContent.slice(end);
+    if (value.length > 100000) return;
+    updateInput(value);
+    requestAnimationFrame(() => {
+      input.focus();
+      input.setSelectionRange(start + marker.length, end + marker.length);
+    });
+  };
 
   // Process and compress chosen file (from input, paste, or drag & drop)
   const processSelectedFile = async (file: File) => {
@@ -706,6 +766,19 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   return (
     <main
+      onTouchStart={e => {
+        const point = e.touches[0];
+        backGesture.current = e.touches.length === 1 && point.clientX < 22 &&
+          window.matchMedia('(max-width: 767px), (max-width: 1024px) and (max-height: 520px)').matches
+          ? { x: point.clientX, y: point.clientY } : null;
+      }}
+      onTouchEnd={e => {
+        const start = backGesture.current;
+        backGesture.current = null;
+        const point = e.changedTouches[0];
+        if (start && point.clientX - start.x > 85 && Math.abs(point.clientY - start.y) < 55 && !contextMenu && !isSelectMode) onBack();
+      }}
+      onTouchCancel={() => { backGesture.current = null; }}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -794,21 +867,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <Images className="w-5 h-5" />
         </button>
         <button type="button" title="Поиск в этом чате" aria-label="Поиск в этом чате" aria-expanded={showSearch}
-          onClick={() => { setShowSearch(v => !v); setMessageSearch(""); setSearchIndex(0); }}
+          onClick={() => setShowSearch(true)}
           className={"w-11 h-11 shrink-0 rounded-xl grid place-items-center transition-colors " + (showSearch ? "bg-orange-500/10 text-orange-500" : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5")}>
           <Search className="w-5 h-5" />
         </button>
       </header>
-      {showSearch && <div className="chat-search slide-in flex items-center gap-1 sm:gap-2 px-3 py-2 bg-white dark:bg-[#18181C] border-b border-zinc-200 dark:border-[#26262F]">
-        <input autoFocus value={messageSearch} onChange={e => { setMessageSearch(e.target.value); setSearchIndex(0); }}
-          onKeyDown={e => { if (e.key === "Escape") { setShowSearch(false); setMessageSearch(""); } }}
-          placeholder="Поиск" aria-label="Поиск по сообщениям"
-          className="min-w-0 flex-1 rounded-xl bg-zinc-100 dark:bg-[#25252E] px-3 py-2 text-[16px] sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#FF7A00]" />
-        <span className="text-xs text-zinc-500 dark:text-zinc-400 shrink-0 tabular-nums" aria-live="polite">{messageSearch.trim() ? (searchMatches.length ? (Math.min(searchIndex,searchMatches.length-1)+1) + " / " + searchMatches.length : "0") : ""}</span>
-        <button type="button" aria-label="Предыдущее совпадение" disabled={searchMatches.length<2} onClick={() => setSearchIndex(i => (i + 1) % searchMatches.length)} className="w-9 h-9 grid place-items-center text-orange-500 disabled:opacity-30"><ChevronUp className="w-5 h-5" /></button>
-        <button type="button" aria-label="Следующее совпадение" disabled={searchMatches.length<2} onClick={() => setSearchIndex(i => (i + searchMatches.length - 1) % searchMatches.length)} className="w-9 h-9 grid place-items-center text-orange-500 disabled:opacity-30"><ChevronDown className="w-5 h-5" /></button>
-        <button type="button" aria-label="Закрыть поиск" onClick={() => {setShowSearch(false);setMessageSearch("");}} className="w-9 h-9 grid place-items-center text-zinc-500"><X className="w-5 h-5" /></button>
-      </div>}
+      {showSearch && <MessageSearchModal chatId={activeChat.id} attachments={false} onClose={() => setShowSearch(false)} />}
 
       {connection !== "online" && (
         <div className="px-3 py-1 text-center text-[13px] bg-orange-500/10 text-orange-500">
@@ -822,17 +886,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <button type="button" onClick={() => jumpToMessage(pinnedMessage.id)} title="Перейти к закреплённому сообщению" className="flex items-center gap-2 min-w-0 text-left">
             <Pin className="w-3.5 h-3.5 text-[#FF7A00] flex-shrink-0" />
             <div className="min-w-0 truncate">
-              <span className="font-bold text-[#FF8A1C] mr-1.5">Закрепленное сообщение:</span>
+              <span className="font-semibold text-accent mr-1.5">Закреплено {pinnedMessages.length > 1 ? `${pinIndex % pinnedMessages.length + 1}/${pinnedMessages.length}` : ''}</span>
               <span className="text-zinc-700 dark:text-zinc-300">
-                {pinnedMessage.content || (pinnedMessage.media_url ? 'Фото' : 'Сообщение')}
+                {messagePreview(pinnedMessage.content) || (pinnedMessage.media_url ? 'Фото' : 'Сообщение')}
               </span>
             </div>
           </button>
+          {pinnedMessages.length > 1 && <button type="button" className="tool" aria-label="Все закреплённые сообщения" title="Все закреплённые сообщения" onClick={() => setShowPins(true)}><ChevronDown size={17} /></button>}
           {canPin && <button
-            onClick={async () => {
-              if (!activeChat) return;
-              if (await setPinnedMessageDb(activeChat.id, null)) setPinnedMessage(null);
-            }}
+            type="button" onClick={() => void setPinnedMessageDb(activeChat.id, pinnedMessage.id, false)}
             className="p-1 rounded text-zinc-400 hover:text-white transition-colors"
             title="Открепить"
           >
@@ -841,10 +903,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
       )}
 
+      {showPins && <div className="mobile-sheet fixed inset-0 z-50 bg-black/50 grid place-items-center p-3" onClick={() => setShowPins(false)}>
+        <section role="dialog" aria-label="Закреплённые сообщения" className="pin-list bg-surface rounded-2xl w-full max-w-md p-3 max-h-[80dvh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <header className="flex items-center justify-between px-2"><h2 className="font-semibold">Закреплённые сообщения</h2><button type="button" className="tool" aria-label="Закрыть" onClick={() => setShowPins(false)}><X /></button></header>
+          {pinnedMessages.map((message, index) => <div className="flex items-center border-b border-line" key={message.id}>
+            <button type="button" className="flex-1 min-w-0 p-3 text-left truncate text-sm" onClick={() => { setPinIndex(index); setShowPins(false); jumpToMessage(message.id); }}>
+              {messagePreview(message.content) || message.media_name || 'Вложение'}
+            </button>
+            {canPin && <button type="button" className="tool" aria-label="Открепить сообщение" onClick={() => void setPinnedMessageDb(activeChat.id, message.id, false)}><X size={17} /></button>}
+          </div>)}
+        </section>
+      </div>}
       {/* 2. MESSAGES STREAM */}
       <div className="relative flex-1 min-h-0">
       <div ref={messageListRef} onScroll={handleMessageScroll} className="h-full overflow-y-auto p-2 sm:p-4 overscroll-contain scrollbar-gutter-stable">
         <div className="thread mx-auto min-h-full flex flex-col">
+        {hasOlder[activeChat.id] && !isLoadingMessages && <button type="button" className="history-more" onClick={() => void loadPrevious()} disabled={loadingOlder}>{loadingOlder ? "Загрузка…" : "Загрузить предыдущие сообщения"}</button>}
         {isLoadingMessages ? (
           <div className="flex-1 flex items-center justify-center text-sm text-zinc-500 dark:text-zinc-400">
             <span className="w-5 h-5 border-2 border-[#FF7A00] border-t-transparent rounded-full animate-spin mr-2" />
@@ -867,7 +941,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             return (
               <React.Fragment key={msg.id}>
                 {(!previous || !sameDay(previous,msg)) && <div className="flex justify-center py-3"><span className="day-label">{formatMessageDay(msg.created_at)}</span></div>}
-                <div id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + ((showSearch && searchTarget === msg.id) || highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
+                <div id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
             <MessageBubble
               showSender={activeChat.type !== "direct" && (!previous || !sameGroup(previous,msg))}
               groupedWithNext={Boolean(next && sameGroup(msg,next))}
@@ -875,7 +949,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               currentUserId={user?.id}
               isSelectMode={isSelectMode}
               isSelected={selectedMessageIds.has(msg.id)}
-              allMessages={messages}
+              ownUsername={profile?.username}
+              onMention={username => void openMention(username)}
               onToggleSelect={handleToggleSelect}
               onDelete={deleteMessage}
               onRetry={retryMessage}
@@ -886,14 +961,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onOpenMedia={(url, type, caption, senderName, createdAt, fileName) =>
                 setViewingMedia({ url, type, caption, senderName, createdAt, fileName })
               }
-              onOpenContextMenu={(e, m) =>
-                setContextMenu({
-                  message: m,
-                  position: e.detail === 0 && !e.clientX && !e.clientY
-                    ? { x: e.currentTarget.getBoundingClientRect().left, y: e.currentTarget.getBoundingClientRect().bottom }
-                    : { x: e.clientX, y: e.clientY },
-                })
-              }
+              onSwipeReply={canPost ? handleStartReply : undefined}
+              onOpenContextMenu={(position, message) => setContextMenu({ message, position })}
             />
                 </div>
               </React.Fragment>
@@ -1001,7 +1070,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 Ответ {replyingMessage.sender?.display_name || 'пользователю'}:
               </span>
               <span className="text-zinc-400 truncate block text-[13px]">
-                {replyingMessage.content || 'Медиафайл'}
+                {messagePreview(replyingMessage.content) || 'Медиафайл'}
               </span>
             </div>
           </div>
@@ -1130,6 +1199,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </footer>
       ) : (
         <footer className="composer">
+          {mentionSuggestions.length > 0 && <div className="composer-options slide-in">
+            {mentionSuggestions.map(member => <button type="button" className="mention-option" key={member.id}
+              onMouseDown={e => e.preventDefault()} onClick={() => selectMention(member.username)}>
+              <Avatar name={member.display_name} src={member.avatar_url} size="sm" />
+              <span className="truncate">{member.display_name}</span><span className="text-secondary truncate">@{member.username}</span>
+            </button>)}
+          </div>}
+          {showFormatting && <div className="format-toolbar slide-in">
+            {[[Bold, '**', 'Жирный'], [Italic, '__', 'Курсив'], [Strikethrough, '~~', 'Зачёркнутый'], [Code, '`', 'Код'], [EyeOff, '||', 'Спойлер']].map(([Icon, marker, label]) => {
+              const Glyph = Icon as typeof Bold;
+              return <button type="button" key={String(marker)} className="tool" title={String(label)} aria-label={String(label)}
+                onMouseDown={e => e.preventDefault()} onClick={() => formatSelection(String(marker))}><Glyph size={19} /></button>;
+            })}
+          </div>}
           <div className="composer-line">
             <input
               type="file"
@@ -1154,7 +1237,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 maxLength={100000}
                 value={inputContent}
                 disabled={isUploading}
-                onChange={handleTextareaChange}
+                onChange={e => { setCursorPosition(e.target.selectionStart); handleTextareaChange(e); }}
+                onSelect={e => setCursorPosition(e.currentTarget.selectionStart)}
                 onPaste={handlePaste}
                 onKeyDown={handleKeyDown}
                 placeholder={
@@ -1168,6 +1252,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 className="flex-1 min-w-0 bg-transparent focus:outline-none resize-none max-h-28"
               />
 
+              <button type="button" className="tool formatting-toggle" title="Форматирование" aria-label="Форматирование" aria-expanded={showFormatting}
+                onMouseDown={e => e.preventDefault()} onClick={() => setShowFormatting(value => !value)}><Type size={20} /></button>
               <button
                 type="button"
                 onClick={() => setShowEmojiPicker((prev) => !prev)}
@@ -1206,7 +1292,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           isOpen={Boolean(viewingMedia)}
           mediaUrl={viewingMedia.url}
           mediaType={viewingMedia.type}
-          caption={viewingMedia.caption}
+          caption={messagePreview(viewingMedia.caption)}
           senderName={viewingMedia.senderName}
           createdAt={viewingMedia.createdAt}
           fileName={viewingMedia.fileName}
@@ -1226,9 +1312,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             onClose={() => setContextMenu(null)}
             onReply={canPost ? handleStartReply : undefined}
             onEdit={canPost ? handleStartEdit : undefined}
+            isPinned={pinIds.includes(contextMenu.message.id)}
             onPin={canPin ? async (msg) => {
               if (!activeChat) return;
-              await setPinnedMessageDb(activeChat.id, msg.id);
+              await setPinnedMessageDb(activeChat.id, msg.id, !pinIds.includes(msg.id));
             } : undefined}
             onDelete={(id) => deleteMessage(id)}
             onSelect={handleStartSelect}

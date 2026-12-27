@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CornerUpLeft,
@@ -24,6 +24,7 @@ interface MessageContextMenuProps {
   onClose: () => void;
   onReply?: (message: Message) => void;
   onEdit?: (message: Message) => void;
+  isPinned?: boolean;
   onPin?: (message: Message) => void;
   onDelete?: (messageId: string) => void;
   onCopy?: (text: string) => void;
@@ -42,6 +43,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
   onReply,
   onEdit,
   onPin,
+  isPinned,
   onDelete,
   onCopy,
   onReact,
@@ -51,7 +53,9 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
 
+  const [expanded, setExpanded] = useState(false);
   const reactions = ['👍', '❤️', '🔥', '😂', '😮', '😢'];
+  const moreReactions = ['👎', '🧡', '🎉', '🤔', '👏', '🙏', '🥰', '😎', '😡', '🤯', '💯', '👀', '🤝', '💔', '💀', '✨', '🏆', '🍊'];
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -118,7 +122,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
         }}
         className="message-actions overflow-y-auto overscroll-contain z-[91] rounded-2xl shadow-lg bg-surface text-ink"
       >
-        <div className="flex justify-around items-center p-1 border-b border-line">
+        <div className="grid grid-cols-7 items-center p-1 border-b border-line">
           {reactions.map((emoji) => (
             <button
               key={emoji}
@@ -127,13 +131,21 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
                 onReact?.(message, emoji);
                 onClose();
               }}
-              className="text-xl w-10 h-11 hover:scale-110 active:scale-90 transition-transform"
+              aria-pressed={message.reactions?.some(r => r.emoji === emoji && r.reacted_by_me) || false} className="text-xl h-11 hover:scale-110 active:scale-90 transition-transform"
               title={`Реакция ${emoji}`}
             >
               {emoji}
             </button>
           ))}
+          <button type="button" aria-label="Больше реакций" aria-expanded={expanded} className="text-secondary h-11 text-xl"
+            onClick={() => setExpanded(value => !value)}>{expanded ? '−' : '+'}</button>
         </div>
+        {expanded && <div className="grid grid-cols-6 p-1 border-b border-line slide-in">
+          {moreReactions.map(emoji => <button key={emoji} type="button" title={`Реакция ${emoji}`}
+            aria-pressed={message.reactions?.some(r => r.emoji === emoji && r.reacted_by_me) || false}
+            className="h-11 text-xl hover:bg-hover rounded-lg"
+            onClick={() => { onReact?.(message, emoji); onClose(); }}>{emoji}</button>)}
+        </div>}
         <div className="py-1.5">
           {/* Ответить */}
           {onReply && <button
@@ -173,7 +185,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
             className="w-full px-4 py-2.5 flex items-center gap-3 text-sm font-medium hover:bg-hover transition-colors cursor-pointer"
           >
             <Pin className="w-4 h-4 text-zinc-500 dark:text-zinc-400 stroke-[2.2]" />
-            <span>Закрепить</span>
+            <span>{isPinned ? 'Открепить' : 'Закрепить'}</span>
           </button>}
 
           {/* Сохранить как... / Копировать */}

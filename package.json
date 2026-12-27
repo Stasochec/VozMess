@@ -1,14 +1,14 @@
 {
   "name": "vozduxan-messenger",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "generate-icons": "node scripts/generate-icons.mjs",
-    "test:chat": "node --test scripts/chat-store.test.cjs"
+    "test:chat": "node --test scripts/chat-store.test.cjs scripts/auth-recovery.test.cjs"
   },
   "dependencies": {
     "@fontsource-variable/golos-text": "6.0.0",

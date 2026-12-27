@@ -141,3 +141,14 @@
     animation: lift .2s ease-out;
   }
 }
+
+@media (pointer: coarse) {
+  .bubble { touch-action: pan-y pinch-zoom; -webkit-touch-callout: none; }
+  .bubble .select-text { user-select: none; -webkit-user-select: none; }
+  .bubble[data-swiping=true] { transition: none; }
+  .bubble[data-swiping=false] { transition: transform .18s ease-out, background-color .2s; }
+  .bubble[data-swiping=true]::before {
+    content: '↩'; position: absolute; right: 100%; top: 50%; margin-right: 10px;
+    transform: translateY(-50%); font-size: 22px; color: var(--accent);
+  }
+}

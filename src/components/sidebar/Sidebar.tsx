@@ -1,3 +1,4 @@
+import { messagePreview } from '@/lib/messagePreview';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -241,7 +242,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ) : chat.last_message.sender_id === profile?.id ? (
                             <span className="text-zinc-400">Вы: </span>
                           ) : null}
-                          {chat.last_message.content || chat.last_message.media_name || (chat.last_message.media_type === 'image' ? 'Фото' : 'Вложение')}
+                          {messagePreview(chat.last_message.content) || chat.last_message.media_name || (chat.last_message.media_type === 'image' ? 'Фото' : 'Вложение')}
                         </>
                       ) : (
                         'Нет сообщений'

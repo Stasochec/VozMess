@@ -145,3 +145,12 @@
   .access[data-register=true] .access-content { margin-top: 0; }
   .access-art { background-position: center 45%; }
 }
+
+.forgot-password { justify-self: end; color: var(--accent); font-size: 14px; font-weight: 500; margin-top: -10px; padding: 3px 0; }
+.forgot-password:hover { text-decoration: underline; }
+.recovery-content h1 { margin-bottom: 20px; }
+.recovery-content p { color: var(--secondary); font-size: 15px; line-height: 1.55; }
+.recovery-content p[role=alert] { color: #d64b54; }
+.recovery-actions { display: flex; flex-direction: column; align-items: center; margin-top: 24px; gap: 12px; }
+.recovery-actions button { display: inline-flex; gap: 8px; align-items: center; color: var(--accent); font-size: 15px; padding: 8px; }
+.recovery-actions button:hover { text-decoration: underline; }

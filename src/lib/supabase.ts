@@ -29,6 +29,12 @@ export const isSupabaseConfigured = (): boolean => {
   );
 };
 
+// Capture the recovery flow before Supabase consumes the URL fragment.
+const authFragment = new URLSearchParams(window.location.hash.slice(1));
+export const recoveryRedirect = {
+  requested: authFragment.get('type') === 'recovery' || Boolean(authFragment.get('error_code')),
+  accessToken: authFragment.get('type') === 'recovery' ? authFragment.get('access_token') : null,
+};
 const creds = getSupabaseCredentials();
 
 // Dummy valid URL format strictly to avoid createClient throwing during early boot before ConfigErrorScreen displays

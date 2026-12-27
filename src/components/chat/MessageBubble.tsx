@@ -4,6 +4,9 @@ import { Message, Profile } from '@/types';
 import { formatMessageTime, getRemainingTTL } from '@/lib/dateUtils';
 import { resolveMediaUrl, formatFileSize } from '@/lib/storage';
 import { UserBadges } from '@/components/ui/Badges';
+import { RichMessageText } from './RichMessageText';
+import { messagePreview } from '@/lib/messagePreview';
+import { useMessageGesture } from '@/hooks/useMessageGesture';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
 interface MessageBubbleProps {
@@ -26,10 +29,12 @@ interface MessageBubbleProps {
     createdAt?: string,
     fileName?: string | null
   ) => void;
-  onOpenContextMenu?: (e: React.MouseEvent, message: Message) => void;
+  onOpenContextMenu?: (position: { x: number; y: number }, message: Message) => void;
+  ownUsername?: string;
+  onMention?: (username: string) => void;
+  onSwipeReply?: (message: Message) => void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
   onJumpToMessage?: (id: string) => void;
-  allMessages?: Message[];
 }
 
 export const MessageBubble: React.FC<MessageBubbleProps> = ({
@@ -48,23 +53,20 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onOpenUserProfile,
   onOpenMedia,
   onOpenContextMenu,
-  allMessages,
+  onSwipeReply,
+  ownUsername,
+  onMention,
 }) => {
-  const repliedTo = message.reply_to || null;
-  const contentWithLinks = (message.content || '').split(/(https?:\/\/[^\s<>"']+)/gi).map((part, index) => {
-    if (index % 2 === 0) return part;
-    const url = part.replace(/[.,!?;:)\]}]+$/, '');
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return part;
-      return <React.Fragment key={index}>
-        <a href={parsed.href} target="_blank" rel="noopener noreferrer" onClick={e => {
-          e.stopPropagation();
-          if (isSelectMode) { e.preventDefault(); onToggleSelect?.(message.id); }
-        }} className="underline break-all hover:text-orange-500">{url}</a>{part.slice(url.length)}
-      </React.Fragment>;
-    } catch { return part; }
-  });
+  const openMenu = (e: React.MouseEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    onOpenContextMenu?.(e.detail === 0 && !e.clientX && !e.clientY
+      ? { x: rect.left, y: rect.bottom } : { x: e.clientX, y: e.clientY }, message);
+  };
+  const gesture = useMessageGesture(!isSelectMode && !message.delivery_status && !message.is_system,
+    onSwipeReply ? () => onSwipeReply(message) : undefined,
+    position => onOpenContextMenu?.(position, message));
+  const contentWithLinks = <RichMessageText text={message.content || ''} ownUsername={ownUsername}
+    onMention={onMention} onSelect={isSelectMode ? () => onToggleSelect?.(message.id) : undefined} />;
   const [resolvedMediaUrl, setResolvedMediaUrl] = useState<string | null>(null);
   const { fontSize } = useSettingsStore();
 
@@ -162,14 +164,16 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       {/* Bubble alignment wrapper */}
       <div className={`flex-1 flex items-end gap-1.5 min-w-0 ${isOutgoing ? 'justify-end' : 'justify-start'}`}>
         {/* Bubble Container */}
-        <div
+        <div {...gesture.bind}
+        style={{ transform: gesture.offset ? `translateX(${gesture.offset}px)` : undefined }}
+        data-swiping={gesture.offset > 0}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
           if (isSelectMode) {
             onToggleSelect?.(message.id);
           } else if (!message.delivery_status) {
-            onOpenContextMenu?.(e, message);
+            openMenu(e);
           }
         }}
         onClick={(e) => {
@@ -180,7 +184,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           }
           // A tap opens the same menu as a desktop right click.
           if (!message.delivery_status && window.matchMedia('(max-width: 767px), (pointer: coarse)').matches) {
-            onOpenContextMenu?.(e, message);
+            openMenu(e);
           }
         }}
         className={`bubble ${isOutgoing ? 'outgoing' : 'incoming'} ${groupedWithNext ? 'joined' : ''} ${isSelected ? 'ring-2 ring-orange-500' : ''}`}
@@ -223,7 +227,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               <span>{message.reply_to.sender?.display_name || 'Пользователь'}</span>
             </div>
             <p className="opacity-90 truncate">
-              {message.reply_to.content || (message.reply_to.media_type ? 'Медиафайл' : '...')}
+              {messagePreview(message.reply_to.content) || (message.reply_to.media_type ? 'Медиафайл' : '...')}
             </p>
           </button>
         )}
@@ -357,7 +361,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
         {!isSelectMode && !message.delivery_status && onOpenContextMenu && (
           <button type="button" aria-label="Действия с сообщением" className="bubble-more"
-            onClick={e => { e.stopPropagation(); onOpenContextMenu(e, message); }}>
+            onClick={e => { e.stopPropagation(); openMenu(e); }}>
             <MoreHorizontal size={19} />
           </button>
         )}

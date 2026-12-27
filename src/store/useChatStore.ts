@@ -1,3 +1,4 @@
+import { messagePreview } from '@/lib/messagePreview';
 import { create } from 'zustand';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { Chat, ChatFilter, ChatPreference, Message, Profile } from '@/types';
@@ -8,6 +9,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 
 const messageWithSenderSelect = '*, sender:profiles!messages_sender_id_fkey(*)';
 const messageSelect = messageWithSenderSelect + ', reply_to:reply_to_id(id, content, media_type, sender:profiles!messages_sender_id_fkey(*))';
+const HISTORY_PAGE_SIZE = 60;
 const lifetime = 14 * 24 * 60 * 60 * 1000;
 
 const sortMessages = (messages: Message[]) => messages.sort((a, b) =>
@@ -67,6 +69,8 @@ interface ChatState {
   draftConflicts: Record<string, DraftRow>;
   isLoadingChats: boolean;
   isLoadingMessages: boolean;
+  loadingOlder: boolean;
+  hasOlder: Record<string, boolean>;
   searchQuery: string;
   activeFilter: ChatFilter;
   realtimeSubscription: RealtimeChannel | null;
@@ -88,14 +92,14 @@ interface ChatState {
   resolveDraftConflict: (chatId: string, keepLocal: boolean) => void;
   clearError: () => void;
   fetchChats: () => Promise<void>;
-  fetchMessages: (chatId: string) => Promise<void>;
+  fetchMessages: (chatId: string, older?: boolean) => Promise<void>;
   markChatRead: (chatId: string, messageId?: string) => Promise<boolean>;
   sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null, attachment?: { name: string; size: number }) => boolean;
   retryMessage: (messageId: string) => Promise<void>;
   editMessage: (messageId: string, newContent: string) => Promise<boolean>;
   deleteMessage: (messageId: string) => Promise<boolean>;
   deleteMessages: (messageIds: string[]) => Promise<boolean>;
-  setPinnedMessage: (chatId: string, messageId: string | null) => Promise<boolean>;
+  setPinnedMessage: (chatId: string, messageId: string | null, pin?: boolean) => Promise<boolean>;
   toggleReaction: (messageId: string, emoji: string) => Promise<void>;
   loadReactions: (chatId: string) => Promise<void>;
   loadReadState: (chatId: string) => Promise<void>;
@@ -133,6 +137,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   let chatRequest = 0;
   let sessionVersion = 0;
   let channelSignature = '';
+  const recentlyOpened: string[] = [];
   let historyRequests: Record<string, number> = {};
   let reactionRequests: Record<string, number> = {};
   let readRequest = 0;
@@ -249,7 +254,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         const preview = settings.notificationPreview !== false;
         const notificationAccount = get().accountId;
         const notification = new Notification(preview ? chat?.other_user?.display_name || chat?.title || 'Vozduxan' : 'Vozduxan', {
-          body: preview ? message.content || message.media_name || 'Новое вложение' : 'Новое сообщение',
+          body: preview ? messagePreview(message.content) || message.media_name || 'Новое вложение' : 'Новое сообщение',
           icon: preview ? chat?.other_user?.avatar_url || chat?.avatar_url || undefined : undefined,
           tag: 'vozduxan-' + message.chat_id,
         });
@@ -269,7 +274,7 @@ export const useChatStore = create<ChatState>((set, get) => {
 
   return {
     accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messageTarget: null, messages: [], history: {}, outbox: [], drafts: {}, draftConflicts: {},
-    isLoadingChats: false, isLoadingMessages: false, searchQuery: '', activeFilter: 'all',
+    isLoadingChats: false, isLoadingMessages: false, loadingOlder: false, hasOlder: {}, searchQuery: '', activeFilter: 'all',
     realtimeSubscription: null, othersReadAt: null, error: null, connection: 'connecting',
 
     startSession: (userId) => {
@@ -305,6 +310,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       }
       sessionVersion++;
       chatRequest++;
+      recentlyOpened.length = 0;
       historyRequests = {};
       reactionRequests = {};
       readRequest++;
@@ -330,7 +336,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       set({
         accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messageTarget: null, messages: [], history: {}, outbox: [], drafts: {}, draftConflicts: {},
         realtimeSubscription: null, othersReadAt: null, error: null, isLoadingChats: false,
-        isLoadingMessages: false, searchQuery: '', activeFilter: 'all', connection: 'connecting',
+        isLoadingMessages: false, loadingOlder: false, hasOlder: {}, searchQuery: '', activeFilter: 'all', connection: 'connecting',
       });
     },
 
@@ -342,9 +348,25 @@ export const useChatStore = create<ChatState>((set, get) => {
       set(state => ({
         activeChatId: id, messages: visibleMessages(state, id),
         messageTarget: state.messageTarget?.chatId === id ? state.messageTarget : null,
-        othersReadAt: null, error: null, isLoadingMessages: Boolean(id && !state.history[id]),
+        othersReadAt: null, error: null, loadingOlder: false, isLoadingMessages: Boolean(id && !state.history[id]),
       }));
-      if (id) void get().fetchMessages(id);
+      if (id) {
+        const existing = recentlyOpened.indexOf(id);
+        if (existing >= 0) recentlyOpened.splice(existing, 1);
+        recentlyOpened.push(id);
+        if (recentlyOpened.length > 6) {
+          const evicted = recentlyOpened.shift()!;
+          historyRequests[evicted] = (historyRequests[evicted] || 0) + 1;
+          set(state => {
+            const history = { ...state.history };
+            const hasOlder = { ...state.hasOlder };
+            delete history[evicted];
+            delete hasOlder[evicted];
+            return { history, hasOlder };
+          });
+        }
+        void get().fetchMessages(id);
+      }
     },
     openMessage: (chatId, messageId) => {
       const state = get();
@@ -524,7 +546,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         }));
         persistDrafts();
         set(state => ({ history: Object.fromEntries(Object.entries(state.history).filter(([chatId]) => allowed.has(chatId))) }));
-        if (!get().activeChatId && !previous.length && window.innerWidth >= 768) {
+        if (!get().activeChatId && !previous.length && window.innerWidth >= 768 && !(window.innerWidth <= 1024 && window.innerHeight <= 520)) {
           const firstVisible = loaded.find(chat => !get().chatPreferences[chat.id]?.archived_at && !get().chatPreferences[chat.id]?.marked_unread);
           if (firstVisible) get().setActiveChatId(firstVisible.id);
         }
@@ -538,39 +560,59 @@ export const useChatStore = create<ChatState>((set, get) => {
       }
     },
 
-    fetchMessages: async chatId => {
+    fetchMessages: async (chatId, older = false) => {
       const accountId = get().accountId;
       const version = sessionVersion;
       if (!belongsToSession(accountId, version)) return;
+      const before = get().history[chatId] || [];
+      if (older && (get().activeChatId !== chatId || !get().hasOlder[chatId] || get().loadingOlder || get().isLoadingMessages)) return;
+      if (older) set({ loadingOlder: true });
       const request = (historyRequests[chatId] || 0) + 1;
       historyRequests[chatId] = request;
       const current = () => belongsToSession(accountId, version) && historyRequests[chatId] === request;
       try {
         const now = new Date().toISOString();
-        const pageSize = 250;
         const byId = new Map<string, Message>();
+        const oldest = before[0];
+        const target = get().messageTarget;
+        let cursor = older ? oldest : undefined;
         let columns = messageSelect;
-        for (let offset = 0; current(); offset += pageSize) {
-          const query = (select: string) => supabase.from('messages').select(select)
-            .eq('chat_id', chatId).gt('expires_at', now)
-            .order('created_at', { ascending: false }).order('id', { ascending: false })
-            .range(offset, offset + pageSize - 1);
+        let more = false;
+        // Refresh the previously visible window. Load further only for a requested message.
+        do {
+          const query = (select: string) => {
+            let builder = supabase.from('messages').select(select).eq('chat_id', chatId)
+              .gt('expires_at', now).order('created_at', { ascending: false }).order('id', { ascending: false });
+            if (cursor) builder = builder.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`);
+            return builder.range(0, HISTORY_PAGE_SIZE - 1);
+          };
           let { data, error } = await query(columns);
-          if (offset === 0 && error?.code === 'PGRST200') {
+          if (error?.code === 'PGRST200') {
             columns = messageWithSenderSelect;
             ({ data, error } = await query(columns));
           }
           if (error) throw error;
+          if (!current()) return;
           const page = (data || []) as unknown as Message[];
           for (const message of page) byId.set(message.id, message);
-          if (page.length < pageSize) break;
-        }
-        if (!current()) return;
+          more = page.length === HISTORY_PAGE_SIZE;
+          const next = page[page.length - 1];
+          if (!next || next.id === cursor?.id) { more = false; break; }
+          cursor = next;
+          if (older) break;
+        } while (more && (
+          (oldest && (Date.parse(oldest.created_at) < Date.parse(cursor.created_at) || (oldest.created_at === cursor.created_at && oldest.id < cursor.id))) ||
+          (target?.chatId === chatId && !byId.has(target.messageId))
+        ));
+        if (!current() || !get().chats.some(c => c.id === chatId)) return;
         const previous = new Map((get().history[chatId] || []).map(m => [m.id, m]));
         const rows = sortMessages([...byId.values()]);
-        updateHistory(chatId, () => rows.map(m => ({ ...m, reactions: previous.get(m.id)?.reactions })));
-        const target = get().messageTarget;
-        if (target?.chatId === chatId && !byId.has(target.messageId)) {
+        updateHistory(chatId, () => {
+          const loaded = rows.map(m => ({ ...m, reactions: previous.get(m.id)?.reactions }));
+          return older ? sortMessages([...previous.values()].filter(m => !byId.has(m.id)).concat(loaded)) : loaded;
+        });
+        set(state => ({ hasOlder: { ...state.hasOlder, [chatId]: more } }));
+        if (target?.chatId === chatId && get().messageTarget?.messageId === target.messageId && !older && !byId.has(target.messageId)) {
           set({ messageTarget: null, error: 'Сообщение удалено или срок его хранения истёк.' });
         }
         const confirmed = new Set(rows.map(m => m.id));
@@ -583,7 +625,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       } catch (error) {
         if (current() && get().activeChatId === chatId) set({ error: 'Не удалось загрузить сообщения. ' + errorText(error) });
       } finally {
-        if (current() && get().activeChatId === chatId) set({ isLoadingMessages: false });
+        if (current() && get().activeChatId === chatId) set({ isLoadingMessages: false, loadingOlder: false });
       }
     },
 
@@ -738,7 +780,17 @@ export const useChatStore = create<ChatState>((set, get) => {
       const accountId = get().accountId;
       const version = sessionVersion;
       if (!belongsToSession(accountId, version)) return;
-      const { data, error } = await supabase.rpc('get_chat_reactions', { p_chat_id: chatId });
+      const ids = (get().history[chatId] || []).filter(live).map(message => message.id);
+      if (!ids.length) return;
+      // Bound each request even after a long history has been opened.
+      const pages = [];
+      for (let i = 0; i < ids.length; i += 200) {
+        pages.push(await supabase.rpc('get_message_page_reactions', { p_chat_id: chatId, p_message_ids: ids.slice(i, i + 200) }));
+      }
+      const fallback = pages.some(page => page.error?.code === 'PGRST202');
+      const result = fallback ? await supabase.rpc('get_chat_reactions', { p_chat_id: chatId }) :
+        { data: pages.flatMap(page => page.data || []), error: pages.find(page => page.error)?.error };
+      const { data, error } = result;
       if (error || !data || reactionRequests[chatId] !== request || !belongsToSession(accountId, version)) return;
       const byMessage = new Map<string, NonNullable<Message['reactions']>>();
       for (const row of data as { message_id: string; emoji: string; count: number; reacted_by_me: boolean }[]) {
@@ -763,17 +815,21 @@ export const useChatStore = create<ChatState>((set, get) => {
       void get().loadReactions(message.chat_id);
     },
 
-    setPinnedMessage: async (chatId, messageId) => {
+    setPinnedMessage: async (chatId, messageId, pin = Boolean(messageId)) => {
       const accountId = get().accountId;
       const version = sessionVersion;
       if (!belongsToSession(accountId, version)) return false;
-      const { data, error } = await supabase.rpc('set_pinned_message', { p_chat_id: chatId, p_message_id: messageId });
+      const result = await supabase.rpc('set_chat_message_pin', { p_chat_id: chatId, p_message_id: messageId, p_pin: pin });
+      const { data, error } = result.error?.code === 'PGRST202'
+        ? await supabase.rpc('set_pinned_message', { p_chat_id: chatId, p_message_id: pin ? messageId : null })
+        : result;
       if (!belongsToSession(accountId, version)) return false;
       if (error || !data?.success) {
-        if (get().activeChatId === chatId) set({ error: 'Не удалось изменить закреплённое сообщение.' });
+        if (get().activeChatId === chatId) set({ error: data?.error === 'Pin limit' ? 'Можно закрепить до 20 сообщений.' : 'Не удалось изменить закреплённое сообщение.' });
         return false;
       }
-      set(state => ({ chats: state.chats.map(c => c.id === chatId ? { ...c, pinned_message_id: messageId } : c) }));
+      chatRequest++;
+      set(state => ({ chats: state.chats.map(c => c.id === chatId ? { ...c, pinned_message_id: data.pinned_message_id ?? null, pinned_message_ids: data.pinned_message_ids ?? (pin && messageId ? [messageId] : []) } : c) }));
       scheduleRefresh(false);
       return true;
     },
