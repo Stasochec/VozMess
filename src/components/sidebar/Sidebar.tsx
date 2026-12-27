@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Menu,
   Search,
+  MessageSquareText,
   Edit,
   Crown,
   User,
@@ -23,6 +24,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { UserBadges } from '@/components/ui/Badges';
 import { formatChatDate, getRemainingTTL } from '@/lib/dateUtils';
 import { Chat, ChatFilter, ChatPreference } from '@/types';
+import { MessageSearchModal } from '@/components/chat/MessageSearchModal';
 
 interface SidebarProps {
   onOpenGodPanel: () => void;
@@ -44,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { isUserOnline } = usePresenceStore();
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
 
   const [menuId, setMenuId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -132,8 +135,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* 2. SEARCH INPUT */}
-      <div className="px-3.5 py-2">
-        <div className="relative">
+      <div className="px-3.5 py-2 flex gap-2 items-center">
+        <div className="relative min-w-0 flex-1">
           <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3 top-2.5 pointer-events-none" />
           <input
             type="text"
@@ -151,7 +154,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
         </div>
+        <button title="Поиск сообщений во всех чатах" aria-label="Поиск сообщений во всех чатах" onClick={() => setShowMessageSearch(true)} className="w-10 h-10 shrink-0 grid place-items-center rounded-xl bg-orange-500/10 text-orange-500 hover:bg-orange-500/20">
+          <MessageSquareText className="w-5 h-5" />
+        </button>
       </div>
+      {showMessageSearch && <MessageSearchModal onClose={() => setShowMessageSearch(false)} />}
 
       {/* 3. FOLDERS / TABS */}
       <div className="flex px-3 border-b border-[#E4E4E7] dark:border-[#26262F] gap-1 overflow-x-auto no-scrollbar py-1">

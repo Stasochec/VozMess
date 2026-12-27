@@ -53,6 +53,20 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   allMessages,
 }) => {
   const repliedTo = message.reply_to || null;
+  const contentWithLinks = (message.content || '').split(/(https?:\/\/[^\s<>"']+)/gi).map((part, index) => {
+    if (index % 2 === 0) return part;
+    const url = part.replace(/[.,!?;:)\]}]+$/, '');
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return part;
+      return <React.Fragment key={index}>
+        <a href={parsed.href} target="_blank" rel="noopener noreferrer" onClick={e => {
+          e.stopPropagation();
+          if (isSelectMode) { e.preventDefault(); onToggleSelect?.(message.id); }
+        }} className="underline break-all hover:text-orange-500">{url}</a>{part.slice(url.length)}
+      </React.Fragment>;
+    } catch { return part; }
+  });
   const [showDelete, setShowDelete] = useState(false);
   const [resolvedMediaUrl, setResolvedMediaUrl] = useState<string | null>(null);
   const { fontSize } = useSettingsStore();
@@ -98,7 +112,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         >
           <div className="text-[11px] font-semibold text-[#FF7A00] mb-1">Объявление</div>
           <p className="text-xs sm:text-sm text-zinc-100 whitespace-pre-wrap leading-relaxed">
-            {message.content}
+            {contentWithLinks}
           </p>
           <div className="mt-1.5 flex items-center justify-center gap-2 text-[10px] text-zinc-400">
             <span>{formatMessageTime(message.created_at)}</span>
@@ -249,8 +263,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         {message.media_url && (
           <div
             onClick={(e) => {
+              e.stopPropagation();
               if (isSelectMode) {
-                e.stopPropagation();
                 onToggleSelect?.(message.id);
                 return;
               }
@@ -301,7 +315,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         {/* Content */}
         {message.content && (
           <p className={`whitespace-pre-wrap leading-[1.45] break-words select-text ${textSizeClass}`}>
-            {message.content}
+            {contentWithLinks}
           </p>
         )}
 

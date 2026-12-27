@@ -11,6 +11,7 @@ import {
   Clock,
   X,
   FileImage,
+  Images,
   FileText,
   UploadCloud,
   AlertCircle,
@@ -32,6 +33,7 @@ import { MessageBubble } from './MessageBubble';
 import { MediaViewerModal } from './MediaViewerModal';
 import { MessageContextMenu } from './MessageContextMenu';
 import { ForwardMessageModal } from './ForwardMessageModal';
+import { MessageSearchModal } from './MessageSearchModal';
 import { Logo } from '@/components/ui/Logo';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { compressImage, CompressResult } from '@/utils/imageCompressor';
@@ -75,16 +77,19 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     connection,
     othersReadAt,
     isLoadingMessages,
+    messageTarget,
+    clearMessageTarget,
   } = useChatStore();
   const { user, profile } = useAuthStore();
   const { sendOnEnter, sendSoundEnabled } = useSettingsStore();
   const { isUserOnline, getLastSeen } = usePresenceStore();
 
   const [showSearch, setShowSearch] = useState(false);
+  const [showAttachments, setShowAttachments] = useState(false);
   const [messageSearch, setMessageSearch] = useState("");
   const [searchIndex, setSearchIndex] = useState(0);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
-  const searchMatches = messageSearch.trim() ? messages.filter(m => m.content?.toLocaleLowerCase().includes(messageSearch.trim().toLocaleLowerCase())).reverse() : [];
+  const searchMatches = messageSearch.trim() ? messages.filter(m => (m.content || '').toLocaleLowerCase().includes(messageSearch.trim().toLocaleLowerCase()) || (m.media_name || '').toLocaleLowerCase().includes(messageSearch.trim().toLocaleLowerCase())).reverse() : [];
   const searchTarget = searchMatches[Math.min(searchIndex, Math.max(0, searchMatches.length - 1))]?.id;
   const [editContent, setEditContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -135,7 +140,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
-  const atBottomRef = useRef(true);
+  const atBottomRef = useRef(!messageTarget);
   const lastReadRef = useRef<string | null>(null);
   const readInProgressRef = useRef(false);
   const uploadingRef = useRef(false);
@@ -157,6 +162,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setHighlightedMessageId(id);
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (!messageTarget || messageTarget.chatId !== activeChatId) return;
+    atBottomRef.current = false;
+    if (isLoadingMessages || !messages.some(m => m.id === messageTarget.messageId)) return;
+    jumpToMessage(messageTarget.messageId);
+    clearMessageTarget(messageTarget.messageId);
+  }, [messageTarget, activeChatId, isLoadingMessages, messages]);
 
   useEffect(() => {
     if (!highlightedMessageId) return;
@@ -754,6 +767,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </div>
           </div>
         </div>
+        <button type="button" title="Фото, файлы и ссылки" aria-label="Фото, файлы и ссылки" onClick={() => setShowAttachments(true)} className="w-10 h-11 shrink-0 rounded-xl grid place-items-center text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5">
+          <Images className="w-5 h-5" />
+        </button>
         <button type="button" title="Поиск в этом чате" aria-label="Поиск в этом чате" aria-expanded={showSearch}
           onClick={() => { setShowSearch(v => !v); setMessageSearch(""); setSearchIndex(0); }}
           className={"w-11 h-11 shrink-0 rounded-xl grid place-items-center transition-colors " + (showSearch ? "bg-orange-500/10 text-orange-500" : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5")}>
@@ -1190,6 +1206,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         )}
       </AnimatePresence>
       {forwardingMessages && <ForwardMessageModal messages={forwardingMessages} onClose={() => setForwardingMessages(null)} onSuccess={handleExitSelectMode} />}
+      {showAttachments && <MessageSearchModal chatId={activeChat.id} onClose={() => setShowAttachments(false)} />}
     </main>
   );
 };

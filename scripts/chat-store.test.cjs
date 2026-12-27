@@ -361,3 +361,18 @@ test('channel creation sends one atomic RPC with chosen members and request id',
   assert.equal(calls.filter(q => q.table === 'chat_members' && q.action === 'insert').length, 0);
   store.getState().stopSession();
 });
+
+test('a search result opens the correct archived chat and keeps its message destination', async () => {
+  const { store, handlers } = harness();
+  handlers.messages = q => ({ data: [row(q.filters.chat_id, 'target')], error: null });
+  store.setState({ chatPreferences: { B: { chat_id: 'B', archived_at: '2026-12-27T00:00:00Z' } } });
+  store.getState().openMessage('B', 'target');
+  await flush();
+  assert.equal(store.getState().activeChatId, 'B');
+  assert.equal(store.getState().activeFilter, 'archived');
+  assert.deepEqual(store.getState().messageTarget, { chatId: 'B', messageId: 'target' });
+  assert.equal(store.getState().messages[0].id, 'target');
+  store.getState().setActiveChatId('A');
+  assert.equal(store.getState().messageTarget, null);
+  store.getState().stopSession();
+});

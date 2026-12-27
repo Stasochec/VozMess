@@ -26,6 +26,7 @@ interface ChatState {
   chats: Chat[];
   chatPreferences: Record<string, ChatPreference>;
   activeChatId: string | null;
+  messageTarget: { chatId: string; messageId: string } | null;
   messages: Message[];
   history: Record<string, Message[]>;
   outbox: Message[];
@@ -42,6 +43,8 @@ interface ChatState {
   startSession: (userId: string) => void;
   stopSession: () => void;
   setActiveChatId: (id: string | null) => void;
+  openMessage: (chatId: string, messageId: string) => void;
+  clearMessageTarget: (messageId: string) => void;
   setSearchQuery: (query: string) => void;
   setActiveFilter: (filter: ChatFilter) => void;
   setChatPreference: (chatId: string, patch: Partial<Omit<ChatPreference, 'chat_id'>>) => Promise<boolean>;
@@ -204,7 +207,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   }
 
   return {
-    accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messages: [], history: {}, outbox: [], drafts: {},
+    accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messageTarget: null, messages: [], history: {}, outbox: [], drafts: {},
     isLoadingChats: false, isLoadingMessages: false, searchQuery: '', activeFilter: 'all',
     realtimeSubscription: null, othersReadAt: null, error: null, connection: 'connecting',
 
@@ -248,7 +251,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       const channel = get().realtimeSubscription;
       if (channel) void supabase.removeChannel(channel);
       set({
-        accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messages: [], history: {}, outbox: [], drafts: {},
+        accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messageTarget: null, messages: [], history: {}, outbox: [], drafts: {},
         realtimeSubscription: null, othersReadAt: null, error: null, isLoadingChats: false,
         isLoadingMessages: false, searchQuery: '', activeFilter: 'all', connection: 'connecting',
       });
@@ -259,9 +262,24 @@ export const useChatStore = create<ChatState>((set, get) => {
       readRequest++;
       set(state => ({
         activeChatId: id, messages: visibleMessages(state, id),
+        messageTarget: state.messageTarget?.chatId === id ? state.messageTarget : null,
         othersReadAt: null, error: null, isLoadingMessages: Boolean(id && !state.history[id]),
       }));
       if (id) void get().fetchMessages(id);
+    },
+    openMessage: (chatId, messageId) => {
+      const state = get();
+      if (!belongsToSession(state.accountId) || !state.chats.some(c => c.id === chatId)) return;
+      set({
+        messageTarget: { chatId, messageId },
+        activeFilter: state.chatPreferences[chatId]?.archived_at ? 'archived' : 'all',
+        searchQuery: '',
+      });
+      if (state.activeChatId !== chatId) get().setActiveChatId(chatId);
+      else if (!state.messages.some(m => m.id === messageId && live(m))) void get().fetchMessages(chatId);
+    },
+    clearMessageTarget: messageId => {
+      if (get().messageTarget?.messageId === messageId) set({ messageTarget: null });
     },
     setSearchQuery: searchQuery => set({ searchQuery }),
     setActiveFilter: activeFilter => set({ activeFilter }),
@@ -373,6 +391,10 @@ export const useChatStore = create<ChatState>((set, get) => {
         const previous = new Map((get().history[chatId] || []).map(m => [m.id, m]));
         const rows = sortMessages([...byId.values()]);
         updateHistory(chatId, () => rows.map(m => ({ ...m, reactions: previous.get(m.id)?.reactions })));
+        const target = get().messageTarget;
+        if (target?.chatId === chatId && !byId.has(target.messageId)) {
+          set({ messageTarget: null, error: 'Сообщение удалено или срок его хранения истёк.' });
+        }
         const confirmed = new Set(rows.map(m => m.id));
         if (get().outbox.some(m => confirmed.has(m.id))) saveOutbox(get().outbox.filter(m => !confirmed.has(m.id)));
         if (get().activeChatId === chatId) {
