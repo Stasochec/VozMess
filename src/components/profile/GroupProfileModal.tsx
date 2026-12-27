@@ -101,7 +101,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
           id,
           role,
           joined_at,
-          profiles (*)
+          profiles!chat_members_user_id_fkey(*)
         `)
         .eq('chat_id', chat.id)
         .order('joined_at', { ascending: true });

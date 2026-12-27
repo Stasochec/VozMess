@@ -249,3 +249,63 @@ test('history loads all pages instead of dropping messages beyond the server lim
   assert.equal(calls.filter(c => c.table === 'messages').length, 3);
   store.getState().stopSession();
 });
+
+test('chat list, replies, sends and edits use unambiguous PostgREST relationships', async () => {
+  const { store, handlers, calls } = harness();
+  const friend = { id: 'friend', display_name: 'Friend' };
+  const original = { ...row('A', 'original'), sender: friend };
+  const sender = 'sender:profiles!messages_sender_id_fkey(*)';
+  const reply = 'reply_to:reply_to_id(id, content, media_type, ' + sender + ')';
+  handlers.chat_members = q => {
+    if (q.columns.includes('chat_members_chat_id_fkey')) {
+      return { data: [{ chats: chat('A') }], error: null };
+    }
+    if (q.columns.includes('chat_members_user_id_fkey')) {
+      return { data: { profiles: friend }, error: null };
+    }
+    return { data: [], error: null };
+  };
+  handlers.messages = q => {
+    if (!q.columns.includes(sender)) {
+      return { data: null, error: { code: 'PGRST201', message: 'Ambiguous relationship' } };
+    }
+    if (q.columns.includes('reply_to:') && !q.columns.includes(reply)) {
+      return { data: null, error: { code: 'PGRST200', message: 'Unknown reply relationship' } };
+    }
+    if (q.action === 'insert') return { data: { ...row('A', q.value.id, q.value.content, 'me'), ...q.value }, error: null };
+    if (q.action === 'update') return { data: { ...row('A', q.filters.id, q.value.content, 'me'), reply_to_id: original.id }, error: null };
+    return { data: [original], error: null };
+  };
+  store.setState({ error: 'Не удалось обновить чаты. Ambiguous relationship' });
+  await store.getState().fetchChats();
+  assert.equal(store.getState().error, null);
+  assert.equal(store.getState().chats[0].other_user.id, 'friend');
+  assert.equal(store.getState().chats[0].last_message.id, original.id);
+
+  store.setState({ activeChatId: 'A' });
+  await store.getState().fetchMessages('A');
+  assert.equal(store.getState().messages[0].id, original.id);
+  assert.equal(store.getState().sendMessage('A', 'Hello'), true);
+  await flush();
+  assert.equal(store.getState().sendMessage('A', 'Reply', undefined, undefined, original.id), true);
+  await flush();
+  const sentReply = store.getState().messages.find(message => message.reply_to_id === original.id);
+  assert.ok(sentReply);
+  assert.equal(await store.getState().editMessage(sentReply.id, 'Edited reply'), true);
+  assert.equal(store.getState().outbox.length, 0);
+  assert.ok(calls.some(q => q.action === 'insert' && q.columns.includes(reply)));
+  assert.ok(calls.some(q => q.action === 'update' && q.columns.includes(reply)));
+  store.getState().stopSession();
+});
+
+test('fallback for databases without replies still uses the explicit sender relationship', async () => {
+  const { store, handlers, calls } = harness();
+  handlers.messages = q => q.columns.includes('reply_to:')
+    ? { data: null, error: { code: 'PGRST200' } }
+    : { data: [row('A', 'message')], error: null };
+  store.setState({ activeChatId: 'A' });
+  await store.getState().fetchMessages('A');
+  assert.equal(store.getState().messages[0].id, 'message');
+  assert.equal(calls.filter(q => q.table === 'messages').at(-1).columns, '*, sender:profiles!messages_sender_id_fkey(*)');
+  store.getState().stopSession();
+});

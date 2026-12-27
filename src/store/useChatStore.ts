@@ -6,7 +6,8 @@ import { useSettingsStore } from './useSettingsStore';
 import { soundEffects } from '@/lib/soundUtils';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
-const messageSelect = '*, sender:profiles!messages_sender_id_fkey(*), reply_to:messages!messages_reply_to_id_fkey(id, content, media_type, sender:profiles!messages_sender_id_fkey(*))';
+const messageWithSenderSelect = '*, sender:profiles!messages_sender_id_fkey(*)';
+const messageSelect = messageWithSenderSelect + ', reply_to:reply_to_id(id, content, media_type, sender:profiles!messages_sender_id_fkey(*))';
 const lifetime = 14 * 24 * 60 * 60 * 1000;
 
 const sortMessages = (messages: Message[]) => messages.sort((a, b) =>
@@ -257,7 +258,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (!get().chats.length) set({ isLoadingChats: true });
       try {
         const [members, unread] = await Promise.all([
-          supabase.from('chat_members').select('chat_id, chats (*)').eq('user_id', accountId!),
+          supabase.from('chat_members').select('chat_id, chats!chat_members_chat_id_fkey(*)').eq('user_id', accountId!),
           supabase.rpc('get_unread_counts'),
         ]);
         if (members.error) throw members.error;
@@ -268,9 +269,9 @@ export const useChatStore = create<ChatState>((set, get) => {
           const chat = (item as unknown as { chats: Chat }).chats;
           if (!chat) return null;
           const [last, other] = await Promise.all([
-            supabase.from('messages').select('*, sender:profiles(*)').eq('chat_id', chat.id)
+            supabase.from('messages').select(messageWithSenderSelect).eq('chat_id', chat.id)
               .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1),
-            chat.type === 'direct' ? supabase.from('chat_members').select('user_id, profiles(*)')
+            chat.type === 'direct' ? supabase.from('chat_members').select('user_id, profiles!chat_members_user_id_fkey(*)')
               .eq('chat_id', chat.id).neq('user_id', accountId!).maybeSingle() : Promise.resolve({ data: null, error: null }),
           ]);
           if (last.error) throw last.error;
@@ -284,7 +285,10 @@ export const useChatStore = create<ChatState>((set, get) => {
         if (!belongsToSession(accountId, version) || request !== chatRequest) return;
         const loaded = sortChats(chats.filter((chat): chat is Chat => chat !== null));
         const previous = get().chats;
-        set({ chats: loaded });
+        set(state => ({
+          chats: loaded,
+          error: state.error?.startsWith('Не удалось обновить чаты.') ? null : state.error,
+        }));
         const active = get().activeChatId;
         if (active && !loaded.some(c => c.id === active)) get().setActiveChatId(null);
         const allowed = new Set(loaded.map(c => c.id));
@@ -321,7 +325,7 @@ export const useChatStore = create<ChatState>((set, get) => {
             .range(offset, offset + pageSize - 1);
           let { data, error } = await query(columns);
           if (offset === 0 && error?.code === 'PGRST200') {
-            columns = '*, sender:profiles(*)';
+            columns = messageWithSenderSelect;
             ({ data, error } = await query(columns));
           }
           if (error) throw error;
@@ -336,6 +340,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         const confirmed = new Set(rows.map(m => m.id));
         if (get().outbox.some(m => confirmed.has(m.id))) saveOutbox(get().outbox.filter(m => !confirmed.has(m.id)));
         if (get().activeChatId === chatId) {
+          if (get().error?.startsWith('Не удалось загрузить сообщения.')) set({ error: null });
           void get().loadReactions(chatId);
           void get().loadReadState(chatId);
         }
@@ -400,7 +405,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       requests.add(messageId);
       saveOutbox(get().outbox.map(m => m.id === messageId ? { ...m, delivery_status: 'sending' } : m));
       try {
-        const select = message.reply_to_id ? messageSelect : "*, sender:profiles(*)";
+        const select = message.reply_to_id ? messageSelect : messageWithSenderSelect;
         const payload = {
           id: message.id, chat_id: message.chat_id, sender_id: message.sender_id, content: message.content,
           media_url: message.media_url || null, media_type: message.media_type || null,
@@ -435,7 +440,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       const message = get().messages.find(m => m.id === messageId && !m.delivery_status);
       if (!message || !belongsToSession(accountId, version)) return false;
       const { data, error } = await supabase.from('messages').update({ content: newContent }).eq('id', messageId)
-        .select('*, sender:profiles(*)').maybeSingle();
+        .select(message.reply_to_id ? messageSelect : messageWithSenderSelect).maybeSingle();
       if (!belongsToSession(accountId, version)) return false;
       if (error || !data) {
         if (get().activeChatId === message.chat_id) set({ error: 'Не удалось изменить сообщение.' });

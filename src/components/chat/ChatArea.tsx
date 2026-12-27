@@ -186,7 +186,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       try {
         const { data, error } = await supabase
           .from('chat_members')
-          .select('user_id, profiles(*)')
+          .select('user_id, profiles!chat_members_user_id_fkey(*)')
           .eq('chat_id', activeChat.id);
 
         if (!error && data) {
