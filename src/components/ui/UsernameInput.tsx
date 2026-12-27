@@ -23,6 +23,7 @@ export const UsernameInput: React.FC<UsernameInputProps> = ({
   onValidationChange,
   helperNote,
 }) => {
+  const id = React.useId();
   const { status, isChecking, isValid, message } = useCheckUsername(
     value,
     currentUsername,
@@ -50,9 +51,9 @@ export const UsernameInput: React.FC<UsernameInputProps> = ({
       case 'too_long':
         return value.trim().length > 0
           ? 'border-amber-500/50 ring-1 ring-amber-500/20'
-          : 'border-[#2E2E3C] focus:border-[#FF7A00]';
+          : 'border-line focus:border-[#FF7A00]';
       default:
-        return 'border-[#2E2E3C] focus:border-[#FF7A00]';
+        return 'border-line focus:border-[#FF7A00]';
     }
   };
 
@@ -67,24 +68,24 @@ export const UsernameInput: React.FC<UsernameInputProps> = ({
       case 'too_long':
         return 'text-amber-400 font-semibold';
       case 'too_short':
-        return 'text-zinc-500';
+        return 'text-secondary';
       default:
-        return 'text-zinc-500';
+        return 'text-secondary';
     }
   };
 
   return (
     <div className="space-y-1">
       {label && (
-        <label className="block text-xs font-semibold text-zinc-400 mb-1">
+        <label htmlFor={id} className="block text-sm font-medium text-secondary mb-1">
           {label}
         </label>
       )}
 
       <div className="relative">
-        <AtSign className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+        <AtSign className="w-4 h-4 text-secondary absolute left-3 top-3 pointer-events-none" />
 
-        <input
+        <input id={id}
           type="text"
           required={required}
           value={value}
@@ -95,7 +96,7 @@ export const UsernameInput: React.FC<UsernameInputProps> = ({
             onChange(val);
           }}
           placeholder="username"
-          className={`w-full pl-9 pr-9 py-2.5 bg-[#1C1C24] border rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none transition-all ${getInputBorderClass()}`}
+          className={`w-full pl-9 pr-9 py-2.5 bg-field border rounded-xl text-sm text-ink placeholder-zinc-500 focus:outline-none transition-all ${getInputBorderClass()}`}
         />
 
         {/* Right Status Icon Indicator */}
@@ -115,17 +116,17 @@ export const UsernameInput: React.FC<UsernameInputProps> = ({
       </div>
 
       {/* Helper / Status message */}
-      <div className="flex items-center justify-between text-[11px] px-0.5">
+      <div className="flex items-center justify-between text-xs px-0.5">
         <span className={`transition-colors ${getMessageColor()}`}>{message}</span>
         {value.length > 0 && (
-          <span className="text-[10px] text-zinc-500 font-mono">
+          <span className="text-xs text-secondary font-mono">
             {value.length}/24
           </span>
         )}
       </div>
 
       {helperNote && (
-        <span className="text-[10px] text-zinc-500 block px-0.5 mt-0.5">
+        <span className="text-xs text-secondary block px-0.5 mt-0.5">
           {helperNote}
         </span>
       )}

@@ -45,11 +45,11 @@ function Thumbnail({ item }: { item: SearchResult }) {
     : <span className="grid place-items-center aspect-square bg-zinc-500/10 rounded-lg"><Image className="w-6 h-6 text-zinc-400" /></span>;
 }
 
-export function MessageSearchModal({ chatId, onClose }: { chatId?: string; onClose: () => void }) {
+export function MessageSearchModal({ chatId, onClose, initialQuery = '' }: { initialQuery?: string; chatId?: string; onClose: () => void }) {
   const userId = useAuthStore(state => state.user?.id);
   const chats = useChatStore(state => state.chats);
   const [kind, setKind] = useState<SearchKind>(chatId ? 'images' : 'all');
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(initialQuery);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -115,9 +115,9 @@ export function MessageSearchModal({ chatId, onClose }: { chatId?: string; onClo
   };
   const visible = results.filter(item => Date.parse(item.expires_at) > now);
 
-  return <div className="fixed inset-0 z-[95] bg-black/60 flex items-center justify-center p-3" onClick={onClose}>
+  return <div className="mobile-page search-page fixed inset-0 z-[95] bg-black/60 flex items-center justify-center p-3" onClick={onClose}>
     <section role="dialog" aria-modal="true" aria-label={chatId ? 'Вложения чата' : 'Поиск сообщений'}
-      className="w-full max-w-lg max-h-[85dvh] flex flex-col rounded-2xl shadow-xl overflow-hidden bg-white dark:bg-[#202027] text-zinc-800 dark:text-zinc-100" onClick={e => e.stopPropagation()}>
+      className="w-full max-w-lg max-h-[85dvh] flex flex-col rounded-2xl shadow-xl overflow-hidden bg-surface text-ink" onClick={e => e.stopPropagation()}>
       <header className="px-4 py-3 flex items-center justify-between border-b border-zinc-500/15">
         <div className="min-w-0"><h2 className="font-bold">{chatId ? 'Вложения чата' : 'Поиск сообщений'}</h2>{chatId && <p className="text-xs text-zinc-500 truncate">{chatName(chatId)}</p>}</div>
         <button type="button" aria-label="Закрыть поиск" onClick={onClose} className="p-2"><X className="w-5 h-5" /></button>
@@ -127,7 +127,7 @@ export function MessageSearchModal({ chatId, onClose }: { chatId?: string; onClo
           <input value={input} onChange={e => setInput(e.target.value)} maxLength={200} autoFocus={!chatId} placeholder="Текст сообщения или имя файла" className="w-full min-w-0 py-3 outline-none bg-transparent text-sm" />
           {input && <button onClick={() => setInput('')} aria-label="Очистить" className="p-1 text-zinc-500"><X className="w-4 h-4" /></button>}
         </label>
-        <div className="flex gap-1.5 overflow-x-auto">{filters.map(filter => <button key={filter.id} onClick={() => setKind(filter.id)} className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap ${kind === filter.id ? 'text-orange-500 bg-orange-500/15' : 'text-zinc-500 hover:bg-zinc-500/10'}`}>{filter.label}</button>)}</div>
+        <div className="flex gap-1.5 overflow-x-auto">{filters.map(filter => <button key={filter.id} onClick={() => setKind(filter.id)} className={`flex-1 px-1.5 py-2.5 rounded-lg text-[13px] font-medium whitespace-nowrap ${kind === filter.id ? 'text-accent bg-selected' : 'text-secondary hover:bg-hover'}`}>{filter.label}</button>)}</div>
       </div>
       <div className="min-h-0 overflow-y-auto px-3 pb-3">
         {visible.length > 0 && <div className={kind === 'images' ? 'grid grid-cols-3 gap-2' : 'space-y-1'}>

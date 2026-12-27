@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, CheckCheck, Clock, Trash2, ZoomIn, FileText, Reply } from 'lucide-react';
+import { Check, CheckCheck, Clock, Trash2, ZoomIn, FileText, Reply, MoreHorizontal } from 'lucide-react';
 import { Message, Profile } from '@/types';
 import { formatMessageTime, getRemainingTTL } from '@/lib/dateUtils';
 import { resolveMediaUrl, formatFileSize } from '@/lib/storage';
@@ -11,7 +11,6 @@ interface MessageBubbleProps {
   currentUserId?: string;
   showSender?: boolean;
   groupedWithNext?: boolean;
-  isOwnerOrMod?: boolean;
   isSelectMode?: boolean;
   isSelected?: boolean;
   isRead?: boolean;
@@ -38,7 +37,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   currentUserId,
   showSender = true,
   groupedWithNext = false,
-  isOwnerOrMod = false,
   isSelectMode = false,
   isSelected = false,
   isRead = false,
@@ -67,7 +65,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       </React.Fragment>;
     } catch { return part; }
   });
-  const [showDelete, setShowDelete] = useState(false);
   const [resolvedMediaUrl, setResolvedMediaUrl] = useState<string | null>(null);
   const { fontSize } = useSettingsStore();
 
@@ -110,16 +107,16 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               : 'border-[#FF7A00]/30'
           }`}
         >
-          <div className="text-[11px] font-semibold text-[#FF7A00] mb-1">Объявление</div>
-          <p className="text-xs sm:text-sm text-zinc-100 whitespace-pre-wrap leading-relaxed">
+          <div className="text-[13px] font-semibold text-[#FF7A00] mb-1">Объявление</div>
+          <p className="text-sm text-ink whitespace-pre-wrap leading-relaxed">
             {contentWithLinks}
           </p>
-          <div className="mt-1.5 flex items-center justify-center gap-2 text-[10px] text-zinc-400">
+          <div className="mt-1.5 flex items-center justify-center gap-2 text-xs text-secondary">
             <span>{formatMessageTime(message.created_at)}</span>
             <span>•</span>
-            <span className="inline-flex items-center gap-0.5 text-orange-400 font-mono">
+            <span className="inline-flex items-center gap-0.5 text-accent">
               <Clock className="w-2.5 h-2.5" />
-              <span>TTL: {ttl.label}</span>
+              <span>Осталось {ttl.label}</span>
             </span>
           </div>
         </div>
@@ -138,8 +135,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       } ${
         isSelectMode && isSelected ? 'bg-[#FF7A00]/10 dark:bg-[#FF7A00]/15' : ''
       }`}
-      onMouseEnter={() => setShowDelete(true)}
-      onMouseLeave={() => setShowDelete(false)}
     >
       {/* Checkbox for Select Mode (Telegram style on far left) */}
       {isSelectMode && (
@@ -155,7 +150,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           <div
             className={`w-5 h-5 rounded-full flex items-center justify-center transition-all ${
               isSelected
-                ? 'bg-[#FF7A00] text-white shadow-[0_0_8px_rgba(255,122,0,0.5)] scale-110'
+                ? 'bg-[#FF7A00] text-white'
                 : 'border-2 border-zinc-400 dark:border-zinc-500 hover:border-[#FF7A00] bg-transparent'
             }`}
           >
@@ -166,20 +161,6 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
       {/* Bubble alignment wrapper */}
       <div className={`flex-1 flex items-end gap-1.5 min-w-0 ${isOutgoing ? 'justify-end' : 'justify-start'}`}>
-        {/* Delete quick action (desktop hover when not in select mode) */}
-        {!isSelectMode && isOutgoing && (showDelete || isOwnerOrMod) && onDelete && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(message.id);
-            }}
-            className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-zinc-400 hover:text-rose-500 rounded"
-            title="Удалить сообщение"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        )}
-
         {/* Bubble Container */}
         <div
         onContextMenu={(e) => {
@@ -197,23 +178,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             onToggleSelect?.(message.id);
             return;
           }
-          // On mobile or on double click, open Telegram context menu
-          if (!message.delivery_status && typeof window !== 'undefined' && window.innerWidth < 768) {
+          // A tap opens the same menu as a desktop right click.
+          if (!message.delivery_status && window.matchMedia('(max-width: 767px), (pointer: coarse)').matches) {
             onOpenContextMenu?.(e, message);
           }
         }}
-        className={`relative max-w-[88%] sm:max-w-[74%] rounded-2xl px-3.5 py-2 text-sm shadow-sm min-w-0 transition-all ${
-          isSelectMode ? 'cursor-pointer select-none' : 'cursor-pointer sm:cursor-default'
-        } ${
-          isSelected
-            ? 'ring-2 ring-[#FF7A00] shadow-[0_0_14px_rgba(255,122,0,0.35)] ' +
-              (isOutgoing
-                ? 'bg-amber-100 dark:bg-[#b85200] border-orange-400'
-                : 'bg-zinc-100 dark:bg-[#2b2b36] border-orange-400')
-            : isOutgoing
-            ? 'bg-[#FFEADC] dark:bg-[#994200] text-zinc-900 dark:text-zinc-50 border border-orange-200/50 dark:border-orange-600/30'
-            : 'bg-white dark:bg-[#212127] text-zinc-900 dark:text-zinc-100 border border-zinc-200/60 dark:border-[#2C2C35]'
-        }`}
+        className={`bubble ${isOutgoing ? 'outgoing' : 'incoming'} ${groupedWithNext ? 'joined' : ''} ${isSelected ? 'ring-2 ring-orange-500' : ''}`}
       >
         {/* Sender info for group chats */}
         {showSender && !isOutgoing && message.sender && (
@@ -226,7 +196,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               }
               onOpenUserProfile?.(message.sender!);
             }}
-            className="flex items-center gap-1.5 mb-1 text-[11px] font-bold text-[#FF7A00] dark:text-[#FFA033] cursor-pointer hover:underline"
+            className="flex items-center gap-1.5 mb-1 text-[13px] font-bold text-[#FF7A00] dark:text-[#FFA033] cursor-pointer hover:underline"
             title="Открыть профиль"
           >
             <span>{message.sender.display_name}</span>
@@ -239,7 +209,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {message.forwarded_from_name && <p className="text-[11px] text-orange-600 dark:text-orange-300 font-semibold mb-2 break-words">Переслано от {message.forwarded_from_name}</p>}
+        {message.forwarded_from_name && <p className="text-[13px] text-orange-600 dark:text-orange-300 font-semibold mb-2 break-words">Переслано от {message.forwarded_from_name}</p>}
 
         {/* Reply quote (if this message is a reply) */}
         {message.reply_to && (
@@ -248,11 +218,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             if (isSelectMode) onToggleSelect?.(message.id);
             else onJumpToMessage?.(message.reply_to!.id);
           }} className="block w-full text-left mb-2 pl-2 border-l-2 border-[#FF7A00] bg-black/5 dark:bg-black/10 rounded py-1 px-2 text-xs hover:bg-orange-500/10" title="Перейти к исходному сообщению">
-            <div className="flex items-center gap-1 text-[#FF7A00] font-semibold mb-0.5">
+            <div className="flex items-center gap-1 text-[var(--accent)] font-semibold mb-0.5">
               <Reply className="w-3 h-3" />
               <span>{message.reply_to.sender?.display_name || 'Пользователь'}</span>
             </div>
-            <p className="text-zinc-600 dark:text-zinc-400 truncate">
+            <p className="opacity-90 truncate">
               {message.reply_to.content || (message.reply_to.media_type ? 'Медиафайл' : '...')}
             </p>
           </button>
@@ -314,19 +284,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
         {/* Content */}
         {message.content && (
-          <p className={`whitespace-pre-wrap leading-[1.45] break-words select-text ${textSizeClass}`}>
+          <span className={`whitespace-pre-wrap leading-[1.4] select-text ${textSizeClass}`}>
             {contentWithLinks}
-          </p>
+          </span>
         )}
-
-        {/* Footer info: TTL 14 Days + Time + Delivery ticks */}
-        <div
-          className={`flex items-center justify-end gap-1.5 mt-1 text-[11px] select-none ${
-            isOutgoing
-              ? 'text-zinc-600 dark:text-orange-200/75'
-              : 'text-zinc-400 dark:text-zinc-400'
-          }`}
-        >
+        <div className="bubble-meta">
           {ttl.isUrgent && !ttl.expired && (
             <span
               title={`Сообщение удалится через ${ttl.label}`}
@@ -371,7 +333,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
         {/* Reactions */}
         {message.reactions && message.reactions.length > 0 && (
-          <div className="flex flex-wrap gap-1 mt-1.5">
+          <div className="flex flex-wrap gap-1 mt-1.5 clear-both">
             {message.reactions.map((r) => (
               <button
                 key={r.emoji}
@@ -380,7 +342,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                   e.stopPropagation();
                   onToggleReaction?.(message.id, r.emoji);
                 }}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs transition-colors ${
+                className={`reaction inline-flex items-center gap-1 px-2 py-1 rounded-full text-sm transition-colors ${
                   r.reacted_by_me
                     ? 'bg-[#FF7A00] text-white'
                     : 'bg-black/10 dark:bg-white/10 text-zinc-700 dark:text-zinc-200 hover:bg-black/15 dark:hover:bg-white/15'
@@ -393,34 +355,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           </div>
         )}
 
-        {/* Message Bubble Tails SVG */}
-        {groupedWithNext ? null : isOutgoing ? (
-          <div className="absolute right-[-7px] bottom-0 w-2 h-3 overflow-hidden pointer-events-none">
-            <svg viewBox="0 0 8 12" className="w-2 h-3 fill-[#FFEADC] dark:fill-[#994200]">
-              <path d="M0 0 L8 12 L0 12 Z" />
-            </svg>
-          </div>
-        ) : (
-          <div className="absolute left-[-7px] bottom-0 w-2 h-3 overflow-hidden pointer-events-none">
-            <svg viewBox="0 0 8 12" className="w-2 h-3 fill-white dark:fill-[#212127]">
-              <path d="M8 0 L0 12 L8 12 Z" />
-            </svg>
-          </div>
+        {!isSelectMode && !message.delivery_status && onOpenContextMenu && (
+          <button type="button" aria-label="Действия с сообщением" className="bubble-more"
+            onClick={e => { e.stopPropagation(); onOpenContextMenu(e, message); }}>
+            <MoreHorizontal size={19} />
+          </button>
         )}
-      </div>
-
-      {!isSelectMode && !isOutgoing && (showDelete || isOwnerOrMod) && isOwnerOrMod && onDelete && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(message.id);
-          }}
-          className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-zinc-400 hover:text-rose-500 rounded"
-          title="Удалить сообщение как модератор/Бог"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      )}
+        </div>
       </div>
     </div>
   );

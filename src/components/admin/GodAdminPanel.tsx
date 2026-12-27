@@ -412,30 +412,30 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md"
+      className="mobile-page admin-page fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-2xl max-h-[92vh] flex flex-col bg-[#141418] border border-[#3A2414] rounded-2xl shadow-[0_25px_60px_-15px_rgba(255,122,0,0.4)] overflow-hidden text-zinc-100"
+        className="w-full max-w-2xl max-h-[92vh] flex flex-col bg-field border border-line rounded-2xl overflow-hidden text-ink"
       >
         {/* Header: «Панель Бога» (@stasochec) */}
-        <div className="relative px-6 py-4.5 bg-gradient-to-r from-[#24150B] via-[#2A180C] to-[#1C0F07] border-b border-[#40230E] flex items-center justify-between">
+        <div className="relative px-6 py-4.5 bg-field border-b border-line flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#FF9500] to-[#FF4500] flex items-center justify-center shadow-[0_0_20px_rgba(255,122,0,0.6)]">
-              <Crown className="w-5 h-5 text-white drop-shadow" />
+            <div className="w-10 h-10 rounded-xl bg-brand-500 flex items-center justify-center">
+              <Crown className="w-5 h-5 text-ink drop-shadow" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-extrabold text-lg text-white tracking-wide">
+                <h2 className="font-semibold text-lg text-ink tracking-wide">
                   Панель Бога
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black tracking-widest bg-[#FF7A00]/25 text-[#FFB066] border border-[#FF7A00]/50">
+                <span className="px-2 py-0.5 rounded-full text-[13px] font-semibold tracking-widest bg-[#FF7A00]/25 text-accent border border-[#FF7A00]/50">
                   @stasochec ONLY
                 </span>
               </div>
-              <p className="text-xs text-zinc-400">
+              <p className="text-sm text-secondary">
                 Полный контроль привилегий, статусов Vozdux++ и глобальных анонсов
               </p>
             </div>
@@ -443,7 +443,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-1.5 rounded-lg text-secondary hover:text-ink hover:bg-hover transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -456,7 +456,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              className="bg-emerald-500/15 border-b border-emerald-500/30 px-6 py-2.5 flex items-center gap-2 text-emerald-400 text-xs font-semibold"
+              className="bg-emerald-500/15 border-b border-emerald-500/30 px-6 py-2.5 flex items-center gap-2 text-emerald-700 dark:text-emerald-400 text-sm font-semibold"
             >
               <Check className="w-4 h-4 flex-shrink-0" />
               <span>{successMessage}</span>
@@ -470,15 +470,15 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
           {/* SECTION 1: SEARCH & MANAGE USERS */}
           <div className="space-y-3.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-[#FF7A00]" />
+              <h3 className="text-sm font-semibold uppercase tracking-wider text-secondary flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-accent" />
                 Поиск пользователя в базе по @username
               </h3>
             </div>
 
             <form onSubmit={handleSearchUser} className="flex gap-2">
               <div className="relative flex-1">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-zinc-500">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-secondary">
                   <Search className="w-4 h-4" />
                 </div>
                 <input
@@ -486,37 +486,37 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Введите @username пользователя..."
-                  className="w-full pl-9 pr-4 py-2.5 bg-[#1B1B22] border border-[#2D2D38] rounded-xl text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#FF7A00] transition-colors"
+                  className="w-full pl-9 pr-4 py-2.5 bg-surface border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00] transition-colors"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isSearching}
-                className="px-5 py-2.5 bg-[#FF7A00] hover:bg-[#E66E00] disabled:opacity-50 text-white font-bold text-sm rounded-xl transition-colors shadow-md shadow-[#FF7A00]/30 flex items-center gap-1.5"
+                className="px-5 py-2.5 bg-brand-500 hover:bg-[#E66E00] disabled:opacity-50 text-[#281705] font-semibold text-sm rounded-xl transition-colors flex items-center gap-1.5"
               >
                 {isSearching ? 'Поиск...' : 'Найти'}
               </button>
             </form>
 
             {searchError && (
-              <p className="text-xs text-rose-400 font-medium pl-1">{searchError}</p>
+              <p className="text-sm text-rose-700 dark:text-rose-400 font-medium pl-1">{searchError}</p>
             )}
 
             {/* Quick User Picker from Registered Users */}
             {allUsers.length > 0 && (
               <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <div className="flex items-center justify-between text-[13px] text-secondary">
                   <span className="font-semibold">Быстрый выбор из базы ({allUsers.length}):</span>
                   <button
                     type="button"
                     onClick={fetchAllUsers}
-                    className="hover:text-[#FF7A00] transition-colors"
+                    className="hover:text-accent transition-colors"
                     title="Обновить список пользователей"
                   >
                     Обновить ↻
                   </button>
                 </div>
-                <div className="flex items-center gap-1.5 flex-wrap max-h-28 overflow-y-auto p-1.5 bg-[#121217] rounded-xl border border-[#262633]">
+                <div className="flex items-center gap-1.5 flex-wrap max-h-28 overflow-y-auto p-1.5 bg-field rounded-xl border border-line">
                   {allUsers.map((u) => {
                     const isSelected = targetUser?.id === u.id;
                     return (
@@ -528,10 +528,10 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                           setCustomTitleInput(u.custom_title || '');
                           setSearchError(null);
                         }}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm font-semibold transition-all ${
                           isSelected
-                            ? 'bg-[#FF7A00] text-white shadow-md'
-                            : 'bg-[#1C1C24] text-zinc-300 hover:text-white hover:bg-[#252530] border border-[#2B2B38]'
+                            ? 'bg-brand-500 text-[#281705]'
+                            : 'bg-field text-ink hover:text-ink hover:bg-hover border border-line'
                         }`}
                       >
                         <Avatar name={u.display_name} src={u.avatar_url} size="xs" />
@@ -552,7 +552,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="p-4.5 rounded-xl bg-[#191921] border border-[#2E2E3C] space-y-4"
+                className="p-4.5 rounded-xl bg-surface border border-line space-y-4"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
@@ -564,7 +564,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                     />
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-white text-base">
+                        <span className="font-semibold text-ink text-base">
                           {targetUser.display_name}
                         </span>
                         <UserBadges
@@ -577,13 +577,13 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                           showRoleText
                         />
                       </div>
-                      <span className="text-xs text-[#FF8A1C] font-mono">
+                      <span className="text-sm text-accent font-mono">
                         @{targetUser.username}
                       </span>
                     </div>
                   </div>
 
-                  <div className="text-right text-[11px] text-zinc-500">
+                  <div className="text-right text-[13px] text-secondary">
                     ID: {targetUser.id.slice(0, 8)}...
                   </div>
                 </div>
@@ -595,15 +595,15 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                     onClick={handleToggleVozduxPlus}
                     className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
                       targetUser.has_vozdux_plus
-                        ? 'bg-gradient-to-b from-[#331C0D] to-[#241308] border-[#FF7A00]/50 text-white shadow-[0_0_12px_rgba(255,122,0,0.25)]'
-                        : 'bg-[#1E1E28] border-[#2C2C3A] text-zinc-400 hover:border-zinc-500'
+                        ? 'bg-field border-[#FF7A00]/50 text-ink'
+                        : 'bg-field border-line text-secondary hover:border-zinc-500'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 font-bold text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-sm">
                       <VozduxPlusBadge size={18} />
                       <span>Vozdux++</span>
                     </div>
-                    <span className="text-[10px] font-semibold text-[#FF9500]">
+                    <span className="text-[13px] font-semibold text-accent">
                       {targetUser.has_vozdux_plus ? '● АКТИВИРОВАН' : '○ Выключен'}
                     </span>
                   </button>
@@ -613,15 +613,15 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                     onClick={handleToggleVerified}
                     className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
                       targetUser.is_verified
-                        ? 'bg-gradient-to-b from-[#2E1A0A] to-[#201206] border-[#FF7A00]/50 text-white shadow-[0_0_12px_rgba(255,122,0,0.25)]'
-                        : 'bg-[#1E1E28] border-[#2C2C3A] text-zinc-400 hover:border-zinc-500'
+                        ? 'bg-field border-[#FF7A00]/50 text-ink'
+                        : 'bg-field border-line text-secondary hover:border-zinc-500'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 font-bold text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-sm">
                       <VerifiedBadge size={18} />
                       <span>Verified ✅</span>
                     </div>
-                    <span className="text-[10px] font-semibold text-[#FF9500]">
+                    <span className="text-[13px] font-semibold text-accent">
                       {targetUser.is_verified ? '● ПОДТВЕРЖДЕН' : '○ Без галочки'}
                     </span>
                   </button>
@@ -631,15 +631,15 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                     onClick={handleToggleModerator}
                     className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
                       targetUser.role === 'moderator'
-                        ? 'bg-gradient-to-b from-[#0F222B] to-[#0A171D] border-cyan-500/50 text-white shadow-[0_0_12px_rgba(6,182,212,0.25)]'
-                        : 'bg-[#1E1E28] border-[#2C2C3A] text-zinc-400 hover:border-zinc-500'
+                        ? 'bg-field border-cyan-500/50 text-ink'
+                        : 'bg-field border-line text-secondary hover:border-zinc-500'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 font-bold text-xs text-cyan-400">
+                    <div className="flex items-center gap-1.5 font-semibold text-sm text-cyan-400">
                       <Shield className="w-4 h-4" />
                       <span>Модератор</span>
                     </div>
-                    <span className="text-[10px] font-semibold text-cyan-400">
+                    <span className="text-[13px] font-semibold text-cyan-400">
                       {targetUser.role === 'moderator' ? '● НАЗНАЧЕН' : '○ Обычный юзер'}
                     </span>
                   </button>
@@ -649,25 +649,25 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                     onClick={handleToggleHidden}
                     className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
                       targetUser.is_hidden
-                        ? 'bg-gradient-to-b from-[#2C103B] to-[#1B0A25] border-purple-500/60 text-white shadow-[0_0_14px_rgba(168,85,247,0.35)]'
-                        : 'bg-[#1E1E28] border-[#2C2C3A] text-zinc-400 hover:border-zinc-500'
+                        ? 'bg-field border-purple-500/60 text-ink'
+                        : 'bg-field border-line text-secondary hover:border-zinc-500'
                     }`}
                     title="Скрыть аккаунт для всех, кроме создателя и модераторов"
                   >
-                    <div className="flex items-center gap-1.5 font-bold text-xs text-purple-300">
+                    <div className="flex items-center gap-1.5 font-semibold text-sm text-purple-700 dark:text-purple-400">
                       <Ghost className="w-4 h-4" />
                       <span>Невидимка</span>
                     </div>
-                    <span className="text-[10px] font-semibold text-purple-400">
+                    <span className="text-[13px] font-semibold text-purple-700 dark:text-purple-400">
                       {targetUser.is_hidden ? '● СКРЫТ ДЛЯ ВСЕХ' : '○ Видим всем'}
                     </span>
                   </button>
                 </div>
 
                 {/* Custom Title Input */}
-                <div className="pt-2 border-t border-[#292936] space-y-1.5">
-                  <label className="text-xs font-semibold text-zinc-400 flex items-center gap-1.5">
-                    <Edit3 className="w-3.5 h-3.5 text-[#FF7A00]" />
+                <div className="pt-2 border-t border-line space-y-1.5">
+                  <label className="text-sm font-semibold text-secondary flex items-center gap-1.5">
+                    <Edit3 className="w-3.5 h-3.5 text-accent" />
                     Кастомный титул (отображается бейджем в профиле):
                   </label>
                   <div className="flex gap-2">
@@ -676,11 +676,11 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                       value={customTitleInput}
                       onChange={(e) => setCustomTitleInput(e.target.value)}
                       placeholder="Например: Разработчик, Модератор, VIP..."
-                      className="flex-1 px-3.5 py-2 bg-[#14141B] border border-[#2D2D3B] rounded-lg text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                      className="flex-1 px-3.5 py-2 bg-field border border-line rounded-lg text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                     />
                     <button
                       onClick={handleSaveCustomTitle}
-                      className="px-4 py-2 bg-zinc-800 hover:bg-[#FF7A00] hover:text-white text-zinc-200 text-xs font-bold rounded-lg border border-zinc-700 transition-colors"
+                      className="px-4 py-2 bg-hover hover:bg-brand-500 hover:text-[#281705] text-ink text-sm font-semibold rounded-lg border border-line transition-colors"
                     >
                       Сохранить
                     </button>
@@ -691,19 +691,19 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
           </div>
 
           {/* SECTION 2: GHOST MODE (HIDE/UNHIDE BY USERNAME) */}
-          <div className="pt-4 border-t border-[#2C2C38] space-y-3">
+          <div className="pt-4 border-t border-line space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-                <Ghost className="w-4 h-4 text-purple-400" />
+              <h3 className="text-sm font-semibold uppercase tracking-wider text-secondary flex items-center gap-2">
+                <Ghost className="w-4 h-4 text-purple-700 dark:text-purple-400" />
                 Режим невидимки (Скрытые аккаунты)
               </h3>
-              <span className="text-[11px] text-purple-400 font-semibold flex items-center gap-1">
+              <span className="text-[13px] text-purple-700 dark:text-purple-400 font-semibold flex items-center gap-1">
                 <EyeOff className="w-3.5 h-3.5" /> Видны только создателю и модераторам
               </span>
             </div>
 
-            <div className="p-4 rounded-xl bg-gradient-to-br from-[#1C1224] to-[#140D1A] border border-[#3A244D] space-y-3">
-              <p className="text-xs text-zinc-400">
+            <div className="p-4 rounded-xl bg-field border border-line space-y-3">
+              <p className="text-sm text-secondary">
                 Сделайте аккаунт любого пользователя скрытым и не находимым через поиск для обычных пользователей. Аккаунт останется доступным и видимым только для вас (@stasochec) и модераторов.
               </p>
 
@@ -713,13 +713,13 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                   value={ghostUsernameInput}
                   onChange={(e) => setGhostUsernameInput(e.target.value)}
                   placeholder="Введите @username для скрытия или показа..."
-                  className="flex-1 px-3.5 py-2.5 bg-[#100B17] border border-[#37234A] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-purple-500 transition-colors"
+                  className="flex-1 px-3.5 py-2.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-purple-500 transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => handleQuickSetHidden(true)}
                   disabled={isGhostLoading || !ghostUsernameInput.trim()}
-                  className="px-3.5 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-colors shadow-md shadow-purple-600/30 flex items-center gap-1.5"
+                  className="px-3.5 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-ink font-semibold text-sm rounded-xl transition-colors shadow-purple-600/30 flex items-center gap-1.5"
                   title="Сделать аккаунт скрытым для обычных пользователей"
                 >
                   <EyeOff className="w-3.5 h-3.5" />
@@ -729,7 +729,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                   type="button"
                   onClick={() => handleQuickSetHidden(false)}
                   disabled={isGhostLoading || !ghostUsernameInput.trim()}
-                  className="px-3.5 py-2.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-50 text-zinc-200 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5"
+                  className="px-3.5 py-2.5 bg-hover hover:bg-zinc-700 border border-line disabled:opacity-50 text-ink font-semibold text-sm rounded-xl transition-colors flex items-center gap-1.5"
                   title="Сделать аккаунт снова видимым для всех"
                 >
                   <Eye className="w-3.5 h-3.5" />
@@ -738,25 +738,25 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
               </div>
 
               {ghostError && (
-                <p className="text-xs text-rose-400 font-medium pl-1">{ghostError}</p>
+                <p className="text-sm text-rose-700 dark:text-rose-400 font-medium pl-1">{ghostError}</p>
               )}
             </div>
           </div>
 
           {/* SECTION 3: MANUAL EMAIL CONFIRMATION */}
-          <div className="pt-4 border-t border-[#2C2C38] space-y-3">
+          <div className="pt-4 border-t border-line space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-                <MailCheck className="w-4 h-4 text-emerald-400" />
+              <h3 className="text-sm font-semibold uppercase tracking-wider text-secondary flex items-center gap-2">
+                <MailCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 Ручное подтверждение Email в базе
               </h3>
-              <span className="text-[11px] text-emerald-400 font-semibold">
+              <span className="text-[13px] text-emerald-700 dark:text-emerald-400 font-semibold">
                 Мгновенно • Без отправки писем
               </span>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#141A20] border border-[#1E302A] space-y-3">
-              <p className="text-xs text-zinc-400">
+            <div className="p-4 rounded-xl bg-field border border-line space-y-3">
+              <p className="text-sm text-secondary">
                 Позволяет создателю вручную подтвердить почту любого пользователя или активировать свой собственный аккаунт в один клик:
               </p>
 
@@ -766,13 +766,13 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                   value={confirmEmailInput}
                   onChange={(e) => setConfirmEmailInput(e.target.value)}
                   placeholder="Email или @username пользователя..."
-                  className="flex-1 px-3.5 py-2.5 bg-[#0E1317] border border-[#23352E] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition-colors"
+                  className="flex-1 px-3.5 py-2.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-emerald-500 transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => handleConfirmEmail()}
                   disabled={isConfirmingEmail || !confirmEmailInput.trim()}
-                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-colors shadow-md shadow-emerald-600/30 flex items-center gap-1.5"
+                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-ink font-semibold text-sm rounded-xl transition-colors shadow-emerald-600/30 flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isConfirmingEmail ? '...' : 'Подтвердить'}</span>
@@ -780,16 +780,16 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
               </div>
 
               {confirmEmailError && (
-                <p className="text-xs text-rose-400 font-medium pl-1">{confirmEmailError}</p>
+                <p className="text-sm text-rose-700 dark:text-rose-400 font-medium pl-1">{confirmEmailError}</p>
               )}
 
               <div className="pt-1 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">Быстрое действие для себя:</span>
+                <span className="text-[13px] text-secondary">Быстрое действие для себя:</span>
                 <button
                   type="button"
                   onClick={() => handleConfirmEmail('stasochec')}
                   disabled={isConfirmingEmail}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 text-xs font-semibold transition-colors flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/25 text-sm font-semibold transition-colors flex items-center gap-1.5"
                 >
                   <MailCheck className="w-3.5 h-3.5" />
                   <span>Подтвердить мой Email (@stasochec)</span>
@@ -799,19 +799,19 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
           </div>
 
           {/* SECTION 3: GLOBAL GOD ANNOUNCEMENT */}
-          <div className="pt-4 border-t border-[#2C2C38] space-y-3">
+          <div className="pt-4 border-t border-line space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
-                <Megaphone className="w-4 h-4 text-[#FF7A00]" />
+              <h3 className="text-sm font-semibold uppercase tracking-wider text-secondary flex items-center gap-2">
+                <Megaphone className="w-4 h-4 text-accent" />
                 Глобальный анонс Бога во все чаты
               </h3>
-              <span className="text-[11px] text-amber-500 font-semibold flex items-center gap-1">
+              <span className="text-[13px] text-accent font-semibold flex items-center gap-1">
                 <Flame className="w-3.5 h-3.5" /> Доставка всем пользователям
               </span>
             </div>
 
-            <div className="p-4 rounded-xl bg-gradient-to-br from-[#1F140C] to-[#160E08] border border-[#40230E] space-y-3">
-              <p className="text-xs text-zinc-400">
+            <div className="p-4 rounded-xl bg-field border border-line space-y-3">
+              <p className="text-sm text-secondary">
                 Официальное объявление от имени @stasochec. Сообщение появится во всех существующих чатах и исчезнет ровно через 14 дней в соответствии с протоколом автоудаления Vozdux TTL.
               </p>
 
@@ -820,14 +820,14 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                 value={broadcastText}
                 onChange={(e) => setBroadcastText(e.target.value)}
                 placeholder="Текст официального анонса от @stasochec..."
-                className="w-full p-3 bg-[#110B07] border border-[#3E2514] rounded-xl text-xs text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00] resize-none"
+                className="w-full p-3 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00] resize-none"
               />
 
               <div className="flex justify-end">
                 <button
                   onClick={handleSendBroadcast}
                   disabled={isBroadcasting || !broadcastText.trim()}
-                  className="px-5 py-2.5 bg-gradient-to-r from-[#FF7A00] to-[#FF4500] hover:from-[#E66E00] hover:to-[#E03D00] disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-[#FF7A00]/30 transition-all flex items-center gap-2"
+                  className="px-5 py-2.5 bg-brand-500 disabled:opacity-50 text-[#281705] font-semibold text-sm rounded-xl transition-all flex items-center gap-2"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>{isBroadcasting ? 'Отправка...' : 'Опубликовать анонс 📢'}</span>
@@ -838,11 +838,11 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 bg-[#101014] border-t border-[#23232C] flex items-center justify-between text-xs text-zinc-500">
+        <div className="px-6 py-3.5 bg-field border-t border-line flex items-center justify-between text-sm text-secondary">
           <span>Vozduxan God Protocol • TTL 14 Days</span>
           <button
             onClick={onClose}
-            className="px-4 py-1.5 bg-[#1E1E26] hover:bg-[#282833] text-zinc-300 text-xs font-semibold rounded-lg transition-colors"
+            className="px-4 py-1.5 bg-field hover:bg-hover text-ink text-sm font-semibold rounded-lg transition-colors"
           >
             Закрыть
           </button>

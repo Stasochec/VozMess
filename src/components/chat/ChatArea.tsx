@@ -44,7 +44,7 @@ import { usePresenceStore } from '@/store/usePresenceStore';
 import { soundEffects } from '@/lib/soundUtils';
 import { formatLastSeen, formatMessageDay } from '@/lib/dateUtils';
 import { CHAT_MEDIA_BUCKET, buildMediaPath, MAX_ATTACHMENT_BYTES, mediaExtension, formatFileSize } from '@/lib/storage';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, useReducedMotion } from 'framer-motion';
 
 const typingChannelRemovals = new Map<string, Promise<unknown>>();
 
@@ -138,6 +138,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [replyingMessage, setReplyingMessage] = useState<Message | null>(null);
   const [pinnedMessage, setPinnedMessage] = useState<Message | null>(null);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
+  const reduceMotion = useReducedMotion();
+  const scrollBehavior = reduceMotion ? 'instant' : 'smooth';
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -162,7 +164,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     if (!target) return;
     atBottomRef.current = false;
     setHighlightedMessageId(id);
-    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    target.scrollIntoView({ block: 'center', behavior: scrollBehavior });
   };
 
   useEffect(() => {
@@ -182,7 +184,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   useEffect(() => {
     if (!showSearch || !searchTarget || isLoadingMessages) return;
     atBottomRef.current = false;
-    document.getElementById("message-" + searchTarget)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    document.getElementById("message-" + searchTarget)?.scrollIntoView({ block: "center", behavior: scrollBehavior });
   }, [showSearch, searchTarget, isLoadingMessages]);
 
   useEffect(() => {
@@ -314,6 +316,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
 
   const latestMessage = messages[messages.length - 1];
+  // Only animate an append at the live edge, never a history load or edit.
+  const previousTail = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const previous = previousTail.current;
+    previousTail.current = isLoadingMessages ? undefined : latestMessage?.id ?? null;
+    if (previous === undefined || !latestMessage || reduceMotion || !atBottomRef.current) return;
+    if (previous !== (messages[messages.length - 2]?.id ?? null)) return;
+    const bubble = document.getElementById('message-' + latestMessage.id)?.querySelector('.bubble');
+    bubble?.animate([
+      { opacity: 0.3, transform: 'translateY(9px) scale(.98)' },
+      { opacity: 1, transform: 'none' },
+    ], { duration: 230, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  }, [latestMessage?.id, isLoadingMessages]);
+
   const latestIncoming = [...messages].reverse().find(m => !m.delivery_status && m.sender_id !== user?.id && !m.is_system);
   useEffect(() => {
     if (atBottomRef.current) messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
@@ -332,6 +348,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     };
   }, [activeChatId, isLoadingMessages, user?.id]);
 
+  useEffect(() => {
+    const list = messageListRef.current;
+    if (!list) return;
+    const resize = new ResizeObserver(() => {
+      if (atBottomRef.current && !showSearch && !messageTarget) list.scrollTop = list.scrollHeight;
+    });
+    resize.observe(list);
+    return () => resize.disconnect();
+  }, [activeChat?.id, showSearch, messageTarget]);
+
   const handleMessageScroll = () => {
     const list = messageListRef.current;
     if (!list) return;
@@ -343,7 +369,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const jumpToLatest = () => {
     atBottomRef.current = true;
     setAwayFromLatest(false);
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView({ behavior: scrollBehavior });
   };
 
   // Load the pinned message from the chat record
@@ -646,20 +672,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // 2. EMPTY STATE WHEN NO CHAT IS SELECTED
   if (!activeChat) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 bg-zinc-100 dark:bg-[#0F0F12] select-none text-center relative">
-        <button
-          onClick={onBack}
-          className="md:hidden absolute top-4 left-4 p-2.5 rounded-2xl bg-zinc-200 dark:bg-[#202028] text-zinc-700 dark:text-zinc-200 transition-colors"
-          title="Вернуться к списку чатов"
-        >
-          <ArrowLeft className="w-5 h-5" />
+      <div className="chat-wallpaper flex-1 grid place-items-center text-center p-6 relative">
+        <button onClick={onBack} className="chat-back md:hidden absolute top-4 left-4 p-2" title="Вернуться к чатам">
+          <ArrowLeft />
         </button>
-        <div className="p-8 rounded-3xl bg-white/70 dark:bg-[#16161C]/70 backdrop-blur-md border border-zinc-200/50 dark:border-zinc-800/50 max-w-sm flex flex-col items-center shadow-lg">
-          <Logo size="lg" variant="full" />
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-4 leading-relaxed">
-            Выберите диалог в списке слева или начните новый. Сообщения автоматически удаляются
-            через 14 дней.
-          </p>
+        <div>
+          <Logo size={42} />
+          <p className="mt-4 text-[var(--secondary)]">Выберите чат или начните новый</p>
         </div>
       </div>
     );
@@ -679,14 +698,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     profile?.role === 'owner' ||
     profile?.role === 'moderator' || (activeChat.type === 'channel' && canPost);
 
-  const sampleEmojis = ['🔥', '⚡', '👑', '🛡️', '🚀', '🧡', '👍', '👌', '😎', '🎉', '💨', '✨'];
+  const plural = new Intl.PluralRules('ru').select(groupMemberCount ?? 0);
+  const memberLabel = activeChat.type === 'channel'
+    ? (plural === 'one' ? 'подписчик' : plural === 'few' ? 'подписчика' : 'подписчиков')
+    : (plural === 'one' ? 'участник' : plural === 'few' ? 'участника' : 'участников');
+  const quickEmojis = ['🙂', '😂', '🥰', '😅', '😎', '🥹', '😭', '🙃', '🤔', '😮', '❤️', '🧡', '👍', '👎', '👏', '🤝', '🙏', '👋', '🔥', '🎉'];
 
   return (
     <main
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="flex-1 min-w-0 flex flex-col h-full bg-[#f7f3ee] dark:bg-[#121215] overflow-hidden relative"
+      className="conversation flex-1 min-w-0 flex flex-col h-full chat-wallpaper overflow-hidden relative"
     >
       {/* DRAG & DROP OVERLAY */}
       {isDraggingOver && (
@@ -704,19 +727,19 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       )}
 
       {/* 1. CHAT HEADER (MOBILE ADAPTED) */}
-      <header className="h-16 shrink-0 px-2 sm:px-5 flex items-center justify-between bg-white dark:bg-[#18181C] border-b border-[#E4E4E7] dark:border-[#26262F] z-10 select-none shadow-xs">
+      <header className="conversation-header">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           {/* Mobile Back Button (Touch target min 42px) */}
           <button
             onClick={onBack}
-            className="md:hidden w-11 h-11 -ml-1 flex items-center justify-center rounded-xl text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#25252E] active:scale-95 transition-all"
+            className="chat-back md:hidden w-11 h-11 -ml-1 flex items-center justify-center rounded-xl text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#25252E] active:scale-95 transition-all"
             title="Назад к чатам"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
 
           {/* Clickable Header Info (Opens Profile or Group Modal) */}
-          <div
+          <button type="button" disabled={activeChat.is_saved}
             onClick={() => {
               if (activeChat.type === 'direct' && activeChat.other_user) {
                 onOpenUserProfile?.(activeChat.other_user);
@@ -724,8 +747,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 onOpenGroupProfile?.(activeChat);
               }
             }}
-            className="flex items-center gap-2.5 sm:gap-3 min-w-0 cursor-pointer p-1 rounded-xl hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors flex-1"
-            title="Открыть информацию"
+            className="flex items-center text-left gap-2.5 sm:gap-3 min-w-0 p-1 rounded-xl enabled:hover:bg-[var(--hover)] flex-1"
+            title={activeChat.is_saved ? undefined : "Открыть информацию"}
           >
             <Avatar
               name={chatTitle}
@@ -738,8 +761,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               }
             />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-semibold text-[15px] text-zinc-900 dark:text-zinc-100 truncate">
+              <div className="flex items-center gap-1.5 overflow-hidden">
+                <h3 className="font-semibold text-[16px] text-zinc-900 dark:text-zinc-100 truncate">
                   {chatTitle}
                 </h3>
                 {activeChat.type === 'direct' && activeChat.other_user && (
@@ -753,7 +776,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   />
                 )}
               </div>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+              <p className="text-[13px] text-[var(--secondary)] truncate">
                 {activeChat.is_saved ? "Личные заметки · 14 дней" : activeChat.type === 'direct' && activeChat.other_user ? (
                   isUserOnline(activeChat.other_user, profile) ? (
                     <span className="text-emerald-500 font-semibold">в сети</span>
@@ -761,15 +784,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     formatLastSeen(getLastSeen(activeChat.other_user))
                   )
                 ) : (
-                  `${groupMemberCount ?? 1} ${
-                    activeChat.type === 'channel' ? (groupMemberCount === 1 ? 'подписчик' : 'подписчиков') : (groupMemberCount ?? 1) === 1 ? 'участник' : 'участников'
-                  }`
+                  groupMemberCount === null ? (activeChat.type === 'channel' ? 'Канал' : 'Группа') : `${groupMemberCount} ${memberLabel}`
                 )}
               </p>
             </div>
-          </div>
+          </button>
         </div>
-        <button type="button" title="Фото, файлы и ссылки" aria-label="Фото, файлы и ссылки" onClick={() => setShowAttachments(true)} className="w-10 h-11 shrink-0 rounded-xl grid place-items-center text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5">
+        <button type="button" title="Фото, файлы и ссылки" aria-label="Фото, файлы и ссылки" onClick={() => setShowAttachments(true)} className="w-11 h-11 shrink-0 rounded-xl grid place-items-center text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5">
           <Images className="w-5 h-5" />
         </button>
         <button type="button" title="Поиск в этом чате" aria-label="Поиск в этом чате" aria-expanded={showSearch}
@@ -778,10 +799,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <Search className="w-5 h-5" />
         </button>
       </header>
-      {showSearch && <div className="flex items-center gap-1 sm:gap-2 px-3 py-2 bg-white dark:bg-[#18181C] border-b border-zinc-200 dark:border-[#26262F]">
+      {showSearch && <div className="chat-search slide-in flex items-center gap-1 sm:gap-2 px-3 py-2 bg-white dark:bg-[#18181C] border-b border-zinc-200 dark:border-[#26262F]">
         <input autoFocus value={messageSearch} onChange={e => { setMessageSearch(e.target.value); setSearchIndex(0); }}
           onKeyDown={e => { if (e.key === "Escape") { setShowSearch(false); setMessageSearch(""); } }}
-          placeholder="Поиск по сообщениям" aria-label="Поиск по сообщениям"
+          placeholder="Поиск" aria-label="Поиск по сообщениям"
           className="min-w-0 flex-1 rounded-xl bg-zinc-100 dark:bg-[#25252E] px-3 py-2 text-[16px] sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#FF7A00]" />
         <span className="text-xs text-zinc-500 dark:text-zinc-400 shrink-0 tabular-nums" aria-live="polite">{messageSearch.trim() ? (searchMatches.length ? (Math.min(searchIndex,searchMatches.length-1)+1) + " / " + searchMatches.length : "0") : ""}</span>
         <button type="button" aria-label="Предыдущее совпадение" disabled={searchMatches.length<2} onClick={() => setSearchIndex(i => (i + 1) % searchMatches.length)} className="w-9 h-9 grid place-items-center text-orange-500 disabled:opacity-30"><ChevronUp className="w-5 h-5" /></button>
@@ -790,14 +811,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       </div>}
 
       {connection !== "online" && (
-        <div className="px-3 py-1 text-center text-[11px] bg-orange-500/10 text-orange-500">
+        <div className="px-3 py-1 text-center text-[13px] bg-orange-500/10 text-orange-500">
           {connection === "offline" ? "Нет подключения · текстовые сообщения в очереди" : "Подключение…"}
         </div>
       )}
 
       {/* PINNED MESSAGE BANNER */}
       {pinnedMessage && (
-        <div className="px-4 py-2 bg-[#FF7A00]/10 border-b border-[#FF7A00]/20 flex items-center justify-between text-xs text-zinc-700 dark:text-zinc-200 z-10">
+        <div className="pinned-banner px-4 py-2 bg-[#FF7A00]/10 border-b border-[#FF7A00]/20 flex items-center justify-between text-xs text-zinc-700 dark:text-zinc-200 z-10">
           <button type="button" onClick={() => jumpToMessage(pinnedMessage.id)} title="Перейти к закреплённому сообщению" className="flex items-center gap-2 min-w-0 text-left">
             <Pin className="w-3.5 h-3.5 text-[#FF7A00] flex-shrink-0" />
             <div className="min-w-0 truncate">
@@ -821,9 +842,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       )}
 
       {/* 2. MESSAGES STREAM */}
-      <div className="relative flex-1 min-h-0 chat-wallpaper">
+      <div className="relative flex-1 min-h-0">
       <div ref={messageListRef} onScroll={handleMessageScroll} className="h-full overflow-y-auto p-2 sm:p-4 overscroll-contain scrollbar-gutter-stable">
-        <div className="max-w-4xl mx-auto min-h-full flex flex-col">
+        <div className="thread mx-auto min-h-full flex flex-col">
         {isLoadingMessages ? (
           <div className="flex-1 flex items-center justify-center text-sm text-zinc-500 dark:text-zinc-400">
             <span className="w-5 h-5 border-2 border-[#FF7A00] border-t-transparent rounded-full animate-spin mr-2" />
@@ -831,12 +852,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>
         ) : messages.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center text-zinc-500 dark:text-zinc-400 text-sm text-center p-6 select-none">
-            <div className="w-12 h-12 rounded-2xl bg-orange-500/10 text-[#FF7A00] flex items-center justify-center mb-3">
-              ⚡
-            </div>
+            <Logo size={40} variant="icon-only" className="mb-3" />
             <p className="font-semibold text-zinc-700 dark:text-zinc-300">Сообщений пока нет</p>
-            <p className="text-[11px] text-zinc-500 mt-1 max-w-xs">
-              Отправьте первое сообщение или прикрепите фото. Сообщения удаляются ровно через 14 дней.
+            <p className="text-[13px] text-zinc-500 mt-1 max-w-xs">
+              Напишите сообщение или прикрепите файл. История хранится 14 дней.
             </p>
           </div>
         ) : (
@@ -847,14 +866,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             const sameGroup = (a: Message, b: Message) => !a.is_system && !b.is_system && a.sender_id === b.sender_id && sameDay(a,b) && Math.abs(Date.parse(a.created_at)-Date.parse(b.created_at)) < 300000;
             return (
               <React.Fragment key={msg.id}>
-                {(!previous || !sameDay(previous,msg)) && <div className="flex justify-center py-3"><span className="text-xs px-3 py-1.5 rounded-full bg-white/95 dark:bg-[#24242b] text-zinc-600 dark:text-zinc-300 shadow-sm font-medium">{formatMessageDay(msg.created_at)}</span></div>}
+                {(!previous || !sameDay(previous,msg)) && <div className="flex justify-center py-3"><span className="day-label">{formatMessageDay(msg.created_at)}</span></div>}
                 <div id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + ((showSearch && searchTarget === msg.id) || highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
             <MessageBubble
               showSender={activeChat.type !== "direct" && (!previous || !sameGroup(previous,msg))}
               groupedWithNext={Boolean(next && sameGroup(msg,next))}
               message={msg}
               currentUserId={user?.id}
-              isOwnerOrMod={isOwnerOrMod}
               isSelectMode={isSelectMode}
               isSelected={selectedMessageIds.has(msg.id)}
               allMessages={messages}
@@ -871,7 +889,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onOpenContextMenu={(e, m) =>
                 setContextMenu({
                   message: m,
-                  position: { x: e.clientX, y: e.clientY },
+                  position: e.detail === 0 && !e.clientX && !e.clientY
+                    ? { x: e.currentTarget.getBoundingClientRect().left, y: e.currentTarget.getBoundingClientRect().bottom }
+                    : { x: e.clientX, y: e.clientY },
                 })
               }
             />
@@ -883,7 +903,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
         {/* Typing indicator */}
         {Object.keys(typingUsers).length > 0 && (
-          <div className="flex items-center gap-2 px-3 sm:px-4 py-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+          <div className="flex items-center gap-2 px-3 sm:px-4 py-1 text-[13px] text-zinc-500 dark:text-zinc-400">
             <span className="flex gap-0.5">
               <span className="w-1 h-1 rounded-full bg-zinc-400 animate-bounce [animation-delay:0ms]" />
               <span className="w-1 h-1 rounded-full bg-zinc-400 animate-bounce [animation-delay:150ms]" />
@@ -947,7 +967,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 block truncate">
                   {selectedFile?.name || 'Фото готово к отправке'}
                 </span>
-                {!compressionInfo && selectedFile && <span className="text-[11px] text-zinc-400">{formatFileSize(selectedFile.size)}</span>}
+                {!compressionInfo && selectedFile && <span className="text-[13px] text-zinc-400">{formatFileSize(selectedFile.size)}</span>}
                 {compressionInfo && (
                   <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                     <span className="text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
@@ -973,14 +993,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
       {/* 5. REPLY BAR (TELEGRAM QUOTE BANNER) */}
       {canPost && replyingMessage && (
-        <div className="px-4 py-2 bg-zinc-100 dark:bg-[#1E1E26] border-t border-[#E4E4E7] dark:border-[#26262F] flex items-center justify-between text-xs">
+        <div className="slide-in px-4 py-2 bg-zinc-100 dark:bg-[#1E1E26] border-t border-[#E4E4E7] dark:border-[#26262F] flex items-center justify-between text-xs">
           <div className="flex items-center gap-2.5 min-w-0">
             <CornerUpLeft className="w-4 h-4 text-[#FF7A00] flex-shrink-0" />
             <div className="min-w-0 truncate">
               <span className="font-bold text-[#FF8A1C] block truncate">
                 Ответ {replyingMessage.sender?.display_name || 'пользователю'}:
               </span>
-              <span className="text-zinc-400 truncate block text-[11px]">
+              <span className="text-zinc-400 truncate block text-[13px]">
                 {replyingMessage.content || 'Медиафайл'}
               </span>
             </div>
@@ -996,12 +1016,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
       {/* 6. EDITING BAR */}
       {canPost && editingMessage && (
-        <div className="px-4 py-2 bg-amber-500/10 border-t border-amber-500/25 flex items-center justify-between text-xs text-amber-200">
+        <div className="slide-in px-4 py-2 bg-field border-t border-line flex items-center justify-between text-sm text-accent">
           <div className="flex items-center gap-2.5 min-w-0">
             <Pencil className="w-4 h-4 text-amber-400 flex-shrink-0" />
             <div className="min-w-0 truncate">
               <span className="font-bold block">Редактирование сообщения</span>
-              <span className="text-[11px] text-amber-300/80 truncate block">
+              <span className="text-[13px] text-secondary truncate block">
                 {editingMessage.content}
               </span>
             </div>
@@ -1020,8 +1040,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
       {/* 7. EMOJI PICKER POPUP (MOBILE ADAPTED) */}
       {showEmojiPicker && (
-        <div className="absolute bottom-16 left-3 right-3 sm:left-auto sm:right-20 p-3 bg-white dark:bg-[#1E1E26] border border-zinc-200 dark:border-zinc-700 rounded-2xl shadow-2xl z-30 flex gap-2.5 flex-wrap justify-center sm:justify-start max-w-xs mx-auto">
-          {sampleEmojis.map((emoji) => (
+        <div className="emoji-panel pop-in absolute bottom-16 left-3 right-3 sm:left-auto sm:right-20 p-3 bg-white dark:bg-[#1E1E26] border border-zinc-200 dark:border-zinc-700 rounded-2xl shadow-2xl z-30 flex gap-2.5 flex-wrap justify-center sm:justify-start max-w-xs mx-auto">
+          {quickEmojis.map((emoji) => (
             <button
               key={emoji}
               onClick={() => {
@@ -1038,7 +1058,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
       {/* 8. BOTTOM ACTION BAR: SELECTION BAR (TELEGRAM STYLE) OR NORMAL INPUT BAR */}
       {isSelectMode ? (
-        <footer className="p-2.5 sm:p-3 bg-white dark:bg-[#18181C] border-t border-[#E4E4E7] dark:border-[#26262F] pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] shadow-xl select-none">
+        <footer className="selection-bar p-2.5 sm:p-3 bg-white dark:bg-[#18181C] border-t border-[#E4E4E7] dark:border-[#26262F] pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] shadow-xl select-none">
           <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
@@ -1048,7 +1068,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               >
                 <X className="w-5 h-5" />
               </button>
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="selection-count flex items-center gap-2 min-w-0">
                 <span className="font-bold text-sm text-zinc-900 dark:text-zinc-100 truncate">
                   Выбрано: {selectedMessageIds.size}
                 </span>
@@ -1067,7 +1087,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
             <div className="flex items-center gap-2 flex-shrink-0">
               {selectNotification && (
-                <span className="text-[11px] font-bold text-emerald-500 bg-emerald-500/10 px-2 py-1 rounded-lg border border-emerald-500/20">
+                <span className="text-[13px] font-bold text-emerald-500 bg-emerald-500/10 px-2 py-1 rounded-lg border border-emerald-500/20">
                   {selectNotification}
                 </span>
               )}
@@ -1109,9 +1129,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <Megaphone className="w-4 h-4 text-orange-500" /> Публикации доступны администраторам канала
         </footer>
       ) : (
-        <footer className="p-2 sm:p-3 bg-white dark:bg-[#18181C] border-t border-[#E4E4E7] dark:border-[#26262F] pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))]">
-          <div className="max-w-4xl mx-auto flex items-end gap-1.5 sm:gap-2">
-            {/* File input (Camera or Gallery) */}
+        <footer className="composer">
+          <div className="composer-line">
             <input
               type="file"
               ref={fileInputRef}
@@ -1121,14 +1140,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="w-11 h-11 rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-[#FF7A00] hover:bg-zinc-100 dark:hover:bg-[#25252E] active:scale-95 transition-all flex items-center justify-center flex-shrink-0"
+              className="tool"
               title="Прикрепить файл"
             >
               <Paperclip className="w-5 h-5" />
             </button>
 
             {/* Text input with Paste support and Auto-resize */}
-            <div className="flex-1 relative flex items-center bg-zinc-100 dark:bg-[#22222B] rounded-2xl border border-transparent focus-within:border-[#FF7A00] dark:focus-within:border-[#FF7A00] transition-all px-3 py-1">
+            <div className="flex-1 min-w-0 flex items-end gap-1">
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -1146,13 +1165,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     : 'Сообщение…'
                 }
                 aria-label="Сообщение"
-                className="w-full bg-transparent text-[16px] text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none resize-none max-h-28 min-h-[26px] py-1 leading-relaxed"
+                className="flex-1 min-w-0 bg-transparent focus:outline-none resize-none max-h-28"
               />
 
               <button
                 type="button"
                 onClick={() => setShowEmojiPicker((prev) => !prev)}
-                className="p-1.5 text-zinc-400 hover:text-[#FF7A00] transition-colors ml-1"
+                className="tool" aria-expanded={showEmojiPicker}
                 title="Эмодзи"
               >
                 <Smile className="w-5 h-5" />
@@ -1163,15 +1182,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             <button
               onClick={() => handleSend()}
               disabled={(!inputContent.trim() && !selectedFile) || isUploading || isCompressing}
-              className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#FF9500] to-[#FF5500] hover:from-[#E66E00] hover:to-[#E03D00] disabled:opacity-40 disabled:pointer-events-none text-white flex items-center justify-center flex-shrink-0 shadow-md shadow-[#FF7A00]/30 transition-transform active:scale-95"
-              title={editingMessage ? 'Сохранить изменения' : 'Отправить (Enter)'}
+              className="tool send"
+              onPointerDown={event => {
+                if (document.activeElement === textareaRef.current) event.preventDefault();
+              }}
+              title={editingMessage ? 'Сохранить изменения' : sendOnEnter ? 'Отправить (Enter)' : 'Отправить (Ctrl+Enter)'}
             >
               {isUploading ? (
                 <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               ) : editingMessage ? (
                 <Check className="w-5 h-5" />
               ) : (
-                <Send className="w-4.5 h-4.5 ml-0.5" />
+                <Send size={20} />
               )}
             </button>
           </div>

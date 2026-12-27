@@ -5,6 +5,14 @@ export default {
   theme: {
     extend: {
       colors: {
+        surface: 'var(--surface)',
+        field: 'var(--field)',
+        hover: 'var(--hover)',
+        ink: 'var(--ink)',
+        secondary: 'var(--secondary)',
+        line: 'var(--line)',
+        accent: 'var(--accent)',
+        selected: 'var(--selected)',
         brand: {
           50: '#FFF7ED',
           100: '#FFEDD5',
@@ -44,6 +52,7 @@ export default {
       },
       fontFamily: {
         sans: [
+          'Golos Text Variable',
           'SF Pro Display',
           '-apple-system',
           'BlinkMacSystemFont',

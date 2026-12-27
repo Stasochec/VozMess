@@ -55,18 +55,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose }) =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50">
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-md max-h-[92vh] flex flex-col bg-[#16161C] border border-[#2B2B36] rounded-2xl shadow-2xl overflow-hidden text-zinc-100"
+        className="w-full max-w-md max-h-[92vh] flex flex-col bg-surface border border-line rounded-2xl shadow-2xl overflow-hidden text-ink"
       >
-        <div className="px-6 py-4 bg-[#1B1B22] border-b border-[#282833] flex items-center justify-between">
-          <h3 className="font-bold text-sm text-white">Мой профиль</h3>
+        <div className="px-6 py-4 bg-surface border-b border-line flex items-center justify-between">
+          <h3 className="font-semibold text-sm text-ink">Мой профиль</h3>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-1 rounded-lg text-secondary hover:text-ink hover:bg-hover transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -74,11 +74,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose }) =
 
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           {/* Profile Card Header Preview */}
-          <div className="flex items-center gap-4 p-4 rounded-xl bg-[#1B1B24] border border-[#2B2B38]">
+          <div className="flex items-center gap-4 p-4 rounded-xl bg-field border border-line">
             <Avatar name={displayName || profile.display_name} src={avatarUrl || profile.avatar_url} size="xl" />
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-extrabold text-white text-base truncate">
+                <span className="font-semibold text-ink text-base truncate">
                   {displayName || profile.display_name}
                 </span>
                 <UserBadges
@@ -90,10 +90,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose }) =
                   showRoleText
                 />
               </div>
-              <span className="text-xs text-[#FF8A1C] font-mono">
+              <span className="text-sm text-accent font-mono">
                 @{username || profile.username}
               </span>
-              <p className="text-xs text-zinc-400 mt-1 line-clamp-2">
+              <p className="text-sm text-secondary mt-1 line-clamp-2">
                 {bio || 'Пользуюсь мессенджером Vozduxan ⚡'}
               </p>
             </div>
@@ -111,60 +111,60 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose }) =
             />
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-400 mb-1">
+              <label className="block text-sm font-semibold text-secondary mb-1">
                 Отображаемое имя:
               </label>
               <div className="relative">
-                <User className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+                <User className="w-4 h-4 text-secondary absolute left-3 top-3 pointer-events-none" />
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full pl-9 pr-3.5 py-2.5 bg-[#1C1C24] border border-[#2E2E3C] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#FF7A00]"
+                  className="w-full pl-9 pr-3.5 py-2.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-400 mb-1">
+              <label className="block text-sm font-semibold text-secondary mb-1">
                 Ссылка на аватарку (URL):
               </label>
               <div className="relative">
-                <ImageIcon className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+                <ImageIcon className="w-4 h-4 text-secondary absolute left-3 top-3 pointer-events-none" />
                 <input
                   type="url"
                   value={avatarUrl}
                   onChange={(e) => setAvatarUrl(e.target.value)}
                   placeholder="https://images.unsplash.com/..."
-                  className="w-full pl-9 pr-3.5 py-2.5 bg-[#1C1C24] border border-[#2E2E3C] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#FF7A00]"
+                  className="w-full pl-9 pr-3.5 py-2.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-400 mb-1">
+              <label className="block text-sm font-semibold text-secondary mb-1">
                 О себе (Bio):
               </label>
               <div className="relative">
-                <FileText className="w-4 h-4 text-zinc-500 absolute left-3 top-3 pointer-events-none" />
+                <FileText className="w-4 h-4 text-secondary absolute left-3 top-3 pointer-events-none" />
                 <textarea
                   rows={2}
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
-                  className="w-full pl-9 pr-3.5 py-2 bg-[#1C1C24] border border-[#2E2E3C] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#FF7A00] resize-none"
+                  className="w-full pl-9 pr-3.5 py-2 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00] resize-none"
                 />
               </div>
             </div>
 
             {saveError && (
-              <p className="text-xs text-rose-400 font-semibold">{saveError}</p>
+              <p className="text-sm text-rose-700 dark:text-rose-400 font-semibold">{saveError}</p>
             )}
 
             <div className="pt-2">
               <button
                 type="submit"
                 disabled={isSaving || !isUsernameValid}
-                className="w-full py-2.5 bg-[#FF7A00] hover:bg-[#E66E00] disabled:opacity-40 disabled:pointer-events-none text-white font-bold text-xs rounded-xl shadow-md shadow-[#FF7A00]/25 transition-colors flex items-center justify-center gap-1.5"
+                className="w-full py-2.5 bg-brand-500 hover:bg-[#E66E00] disabled:opacity-40 disabled:pointer-events-none text-[#281705] font-semibold text-sm rounded-xl transition-colors flex items-center justify-center gap-1.5"
               >
                 {saved && <Check className="w-4 h-4" />}
                 <span>
@@ -178,14 +178,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose }) =
             </div>
           </form>
 
-          <div className="pt-3 border-t border-[#262633] flex justify-between items-center">
-            <span className="text-xs text-zinc-500">Завершить сеанс</span>
+          <div className="pt-3 border-t border-line flex justify-between items-center">
+            <span className="text-sm text-secondary">Завершить сеанс</span>
             <button
               onClick={() => {
                 signOut();
                 onClose();
               }}
-              className="inline-flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300 font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 text-sm text-rose-700 dark:text-rose-400 hover:text-rose-700 dark:text-rose-400 font-semibold transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Выйти из аккаунта</span>

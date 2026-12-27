@@ -18,7 +18,7 @@ export const VerifiedBadge: React.FC<{ size?: number; className?: string }> = ({
         viewBox="0 0 24 24"
         width={size}
         height={size}
-        className="text-[#FF7A00] drop-shadow-[0_1px_4px_rgba(255,122,0,0.5)]"
+        className="text-[#FF7A00]"
         fill="currentColor"
       >
         <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1.8 14.2l-3.5-3.5 1.4-1.4 2.1 2.1 5.6-5.6 1.4 1.4-7 7z" />
@@ -27,7 +27,7 @@ export const VerifiedBadge: React.FC<{ size?: number; className?: string }> = ({
   );
 };
 
-// 2. VOZDUX++ BADGE — a quiet gradient glyph, no pulsing or neon glow
+// 2. VOZDUX++ BADGE
 export const VozduxPlusBadge: React.FC<{ size?: number; className?: string }> = ({
   size = 18,
   className = '',
@@ -45,15 +45,9 @@ export const VozduxPlusBadge: React.FC<{ size?: number; className?: string }> = 
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <defs>
-          <linearGradient id="vozduxPlusGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#FF9500" />
-            <stop offset="100%" stopColor="#FF5500" />
-          </linearGradient>
-        </defs>
         <path
           d="M12 2L13.8 8.6L20 9.8L15.3 14.1L16.8 20.5L12 17.2L7.2 20.5L8.7 14.1L4 9.8L10.2 8.6L12 2Z"
-          fill="url(#vozduxPlusGrad)"
+          fill="#FF7A00"
         />
       </svg>
     </span>
@@ -104,7 +98,7 @@ export const CustomTitleBadge: React.FC<{ title: string; className?: string }> =
   if (!title) return null;
   return (
     <span
-      className={`inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold uppercase tracking-wider bg-orange-500/15 text-[#FF7A00] border border-orange-500/30 ${className}`}
+      className={`inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-orange-500/15 text-[#FF7A00] border border-orange-500/30 ${className}`}
     >
       {title}
     </span>

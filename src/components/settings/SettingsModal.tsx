@@ -208,11 +208,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const navItems = [
-    { id: 'profile' as SettingsTab, label: 'Мой аккаунт', icon: User, color: 'text-orange-400' },
-    { id: 'notifications' as SettingsTab, label: 'Уведомления и звуки', icon: Bell, color: 'text-amber-400' },
-    { id: 'privacy' as SettingsTab, label: 'Конфиденциальность', icon: Shield, color: 'text-emerald-400' },
-    { id: 'appearance' as SettingsTab, label: 'Оформление и чаты', icon: Palette, color: 'text-sky-400' },
-    { id: 'storage' as SettingsTab, label: 'Память и данные', icon: HardDrive, color: 'text-purple-400' },
+    { id: 'profile' as SettingsTab, label: 'Мой аккаунт', icon: User },
+    { id: 'notifications' as SettingsTab, label: 'Уведомления и звуки', icon: Bell },
+    { id: 'privacy' as SettingsTab, label: 'Конфиденциальность', icon: Shield },
+    { id: 'appearance' as SettingsTab, label: 'Оформление и чаты', icon: Palette },
+    { id: 'storage' as SettingsTab, label: 'Память и данные', icon: HardDrive },
   ];
 
   return (
@@ -220,25 +220,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md select-none"
+      className="mobile-page settings-page fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 select-none"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-3xl h-[88vh] max-h-[700px] bg-[#16161C] border border-[#2B2B38] rounded-3xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.8)] overflow-hidden text-zinc-100 flex flex-col md:flex-row"
+        className="w-full max-w-3xl h-[92dvh] md:max-h-[700px] bg-surface border border-line rounded-2xl overflow-hidden text-ink flex flex-col md:flex-row"
       >
-        {/* LEFT SIDEBAR NAVIGATION (RESPONSIVE: TABS PILL-BAR ON MOBILE, FULL SIDEBAR ON DESKTOP) */}
-        <aside className="w-full md:w-64 bg-[#141419] border-b md:border-b-0 md:border-r border-[#262633] flex flex-col flex-shrink-0">
+        {/* Settings navigation */}
+        <aside className="w-full md:w-64 bg-field border-b md:border-b-0 md:border-r border-line flex flex-col flex-shrink-0">
           {/* Header */}
-          <div className="p-3 sm:p-4 border-b border-[#262633] flex items-center justify-between">
-            <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-              <span className="text-[#FF7A00]">⚙️</span>
+          <div className="p-3 sm:p-4 border-b border-line flex items-center justify-between">
+            <h3 className="font-semibold text-lg text-ink flex items-center gap-2">
               <span>Настройки</span>
             </h3>
             <button
               onClick={onClose}
-              className="md:hidden p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
+              className="md:hidden p-1.5 rounded-xl text-secondary hover:text-ink hover:bg-hover active:scale-95 transition-all"
               title="Закрыть"
             >
               <X className="w-5 h-5" />
@@ -246,11 +245,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* User Mini Card (Desktop only to save vertical space on mobile) */}
-          <div className="hidden md:flex p-4 bg-gradient-to-br from-[#24150B]/60 to-[#141419] border-b border-[#262633] items-center gap-3">
+          <div className="hidden md:flex p-4 bg-field border-b border-line items-center gap-3">
             <Avatar name={profile.display_name} src={profile.avatar_url} size="md" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1">
-                <span className="font-bold text-xs text-white truncate">{profile.display_name}</span>
+                <span className="font-semibold text-sm text-ink truncate">{profile.display_name}</span>
                 <UserBadges
                   role={profile.role}
                   username={profile.username}
@@ -258,12 +257,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   hasVozduxPlus={profile.has_vozdux_plus}
                 />
               </div>
-              <span className="text-[11px] text-[#FF8A1C] font-mono">@{profile.username}</span>
+              <span className="text-[13px] text-accent font-mono">@{profile.username}</span>
             </div>
           </div>
 
-          {/* Navigation Items: Horizontal scroll on mobile, vertical stack on desktop */}
-          <div className="flex md:flex-col overflow-x-auto md:overflow-y-auto p-2 gap-1.5 md:gap-1 flex-shrink-0 no-scrollbar">
+          <select value={activeTab} aria-label="Раздел настроек"
+            onChange={e => setActiveTab(e.target.value as SettingsTab)}
+            className="md:hidden m-3 p-2.5 rounded-xl bg-surface border border-line text-ink">
+            {navItems.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+          <div className="hidden md:flex flex-col overflow-y-auto p-2 gap-1 min-h-0">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -271,24 +274,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex-shrink-0 flex items-center justify-between px-3.5 py-2 md:py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                  className={`flex-shrink-0 flex items-center justify-between px-3.5 py-2 md:py-2.5 rounded-xl text-sm font-semibold transition-all whitespace-nowrap ${
                     isActive
-                      ? 'bg-[#FF7A00] text-white shadow-md shadow-[#FF7A00]/25'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5 bg-[#1C1C24] md:bg-transparent'
+                      ? 'bg-selected text-accent'
+                      : 'text-secondary hover:text-ink hover:bg-hover bg-field md:bg-transparent'
                   }`}
                 >
                   <div className="flex items-center gap-2">
-                    <Icon className={`w-4 h-4 ${isActive ? 'text-white' : item.color}`} />
+                    <Icon className="w-4 h-4" />
                     <span>{item.label}</span>
                   </div>
-                  <ChevronRight className={`w-3.5 h-3.5 opacity-60 hidden md:block ${isActive ? 'text-white' : ''}`} />
+                  <ChevronRight className="w-3.5 h-3.5 opacity-60" />
                 </button>
               );
             })}
           </div>
 
           {/* Bottom Sign Out (Desktop) */}
-          <div className="hidden md:block p-3 border-t border-[#262633]">
+          <div className="hidden md:block p-3 border-t border-line">
             <button
               onClick={() => {
                 if (window.confirm('Вы действительно хотите выйти из аккаунта?')) {
@@ -296,7 +299,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClose();
                 }
               }}
-              className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 transition-colors"
+              className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
             >
               <LogOut className="w-4 h-4" />
               <span>Выйти из аккаунта</span>
@@ -305,15 +308,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </aside>
 
         {/* RIGHT CONTENT PANE */}
-        <main className="flex-1 flex flex-col min-w-0 bg-[#16161C] overflow-hidden">
+        <main className="flex-1 flex flex-col min-w-0 bg-surface overflow-hidden">
           {/* Top Title Bar (Desktop only, mobile already has pill bar) */}
-          <header className="hidden md:flex px-6 py-4 border-b border-[#262633] items-center justify-between bg-[#191921]/60">
-            <h4 className="font-extrabold text-sm text-white">
+          <header className="hidden md:flex px-6 py-4 border-b border-line items-center justify-between bg-surface">
+            <h4 className="font-semibold text-sm text-ink">
               {navItems.find((n) => n.id === activeTab)?.label}
             </h4>
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="p-1.5 rounded-lg text-secondary hover:text-ink hover:bg-hover transition-colors"
               title="Закрыть"
             >
               <X className="w-4 h-4" />
@@ -321,27 +324,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </header>
 
           {/* Body Content */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          <div key={activeTab} data-tab={activeTab} className="preferences slide-in flex-1 overflow-y-auto p-3 sm:p-6 space-y-5">
             {/* 1. TAB: PROFILE & ACCOUNT */}
             {activeTab === 'profile' && (
               <form onSubmit={handleSaveProfile} className="space-y-4 max-w-lg">
                 {profileSaveSuccess && (
-                  <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
+                  <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-sm flex items-center gap-2">
                     <Check className="w-4 h-4 flex-shrink-0" />
                     <span>Профиль успешно сохранен!</span>
                   </div>
                 )}
                 {profileSaveError && (
-                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs">
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-400 text-sm">
                     {profileSaveError}
                   </div>
                 )}
 
                 {/* Avatar Preview & URL */}
-                <div className="flex items-center gap-4 p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38]">
+                <div className="flex items-center gap-4 p-4 rounded-2xl bg-field border border-line">
                   <Avatar name={displayName || profile.display_name} src={avatarUrl || profile.avatar_url} size="xl" />
                   <div className="flex-1 min-w-0 space-y-1">
-                    <label className="block text-xs font-semibold text-zinc-300">
+                    <label className="block text-sm font-semibold text-ink">
                       Ссылка на аватар (URL):
                     </label>
                     <input
@@ -349,9 +352,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={avatarUrl}
                       onChange={(e) => setAvatarUrl(e.target.value)}
                       placeholder="https://example.com/avatar.png"
-                      className="w-full px-3 py-2 bg-[#121217] border border-[#2D2D3B] rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                      className="w-full px-3 py-2 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                     />
-                    <span className="text-[10px] text-zinc-500 block">
+                    <span className="text-[13px] text-secondary block">
                       Прямая ссылка на изображение (PNG, JPG, WebP)
                     </span>
                   </div>
@@ -359,7 +362,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Display Name */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-zinc-300">
+                  <label className="block text-sm font-semibold text-ink">
                     Имя и фамилия:
                   </label>
                   <input
@@ -367,7 +370,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Ваше имя..."
-                    className="w-full px-3.5 py-2.5 bg-[#1C1C24] border border-[#2D2D3B] rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                    className="w-full px-3.5 py-2.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                   />
                 </div>
 
@@ -381,7 +384,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Bio */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-zinc-300">
+                  <label className="block text-sm font-semibold text-ink">
                     О себе (Bio):
                   </label>
                   <textarea
@@ -390,20 +393,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => setBio(e.target.value)}
                     maxLength={140}
                     placeholder="Напишите несколько слов о себе..."
-                    className="w-full px-3.5 py-2.5 bg-[#1C1C24] border border-[#2D2D3B] rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                    className="w-full px-3.5 py-2.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                   />
-                  <div className="text-right text-[10px] text-zinc-500">
+                  <div className="text-right text-[13px] text-secondary">
                     {bio.length} / 140 символов
                   </div>
                 </div>
 
                 {/* Email (Readonly info) */}
-                <div className="p-3.5 rounded-xl bg-[#14141A] border border-[#262633] flex items-center justify-between">
+                <div className="p-3.5 rounded-xl bg-field border border-line flex items-center justify-between">
                   <div>
-                    <span className="text-[11px] text-zinc-500 block">Привязанный Email:</span>
-                    <span className="text-xs font-mono text-zinc-300">{user?.email || 'Не указан'}</span>
+                    <span className="text-[13px] text-secondary block">Привязанный Email:</span>
+                    <span className="text-sm font-mono text-ink">{user?.email || 'Не указан'}</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="px-2 py-0.5 rounded text-[13px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                     Подтвержден ✅
                   </span>
                 </div>
@@ -411,7 +414,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="submit"
                   disabled={isSavingProfile || !isUsernameValid}
-                  className="w-full py-2.5 bg-[#FF7A00] hover:bg-[#E66E00] disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-colors shadow-md shadow-[#FF7A00]/25 flex items-center justify-center gap-2"
+                  className="w-full py-2.5 bg-brand-500 hover:bg-[#E66E00] disabled:opacity-50 text-[#281705] font-semibold text-sm rounded-xl transition-colors flex items-center justify-center gap-2"
                 >
                   {isSavingProfile ? (
                     <>
@@ -427,7 +430,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
 
                 {/* Mobile-only Sign Out Button */}
-                <div className="md:hidden pt-4 border-t border-[#262633]">
+                <div className="md:hidden pt-4 border-t border-line">
                   <button
                     type="button"
                     onClick={() => {
@@ -436,7 +439,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClose();
                       }
                     }}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-bold text-xs rounded-xl transition-colors"
+                    className="w-full flex items-center justify-center gap-2 py-2.5 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-700 dark:text-rose-400 font-semibold text-sm rounded-xl transition-colors"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>Выйти из аккаунта</span>
@@ -448,18 +451,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* 2. TAB: NOTIFICATIONS & SOUNDS */}
             {activeTab === 'notifications' && (
               <div className="space-y-4 max-w-lg">
-                <div className="p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-4">
+                <div className="p-4 rounded-2xl bg-field border border-line space-y-4">
                   {/* Message sound toggle */}
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Звуки сообщений</span>
-                      <span className="text-[11px] text-zinc-500">Воспроизводить звук при входящем сообщении</span>
+                      <span className="font-semibold text-sm text-ink block">Звуки сообщений</span>
+                      <span className="text-[13px] text-secondary">Воспроизводить звук при входящем сообщении</span>
                     </div>
                     <button
                       type="button"
+                      role="switch" aria-label="Звуки сообщений" aria-checked={Boolean(soundEnabled)}
                       onClick={() => setSoundEnabled(!soundEnabled)}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        soundEnabled ? 'bg-[#FF7A00]' : 'bg-zinc-700'
+                      className={`shrink-0 w-11 h-6 rounded-full transition-colors relative p-0.5 ${
+                        soundEnabled ? 'bg-brand-500' : 'bg-zinc-700'
                       }`}
                     >
                       <div
@@ -471,16 +475,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* Send sound toggle */}
-                  <div className="flex items-center justify-between pt-3 border-t border-[#262633]">
+                  <div className="flex items-center justify-between pt-3 border-t border-line">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Звук отправки сообщения</span>
-                      <span className="text-[11px] text-zinc-500">Воспроизводить щелчок при отправке</span>
+                      <span className="font-semibold text-sm text-ink block">Звук отправки сообщения</span>
+                      <span className="text-[13px] text-secondary">Воспроизводить щелчок при отправке</span>
                     </div>
                     <button
                       type="button"
+                      role="switch" aria-label="Звук отправки" aria-checked={Boolean(sendSoundEnabled)}
                       onClick={() => setSendSoundEnabled(!sendSoundEnabled)}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        sendSoundEnabled ? 'bg-[#FF7A00]' : 'bg-zinc-700'
+                      className={`shrink-0 w-11 h-6 rounded-full transition-colors relative p-0.5 ${
+                        sendSoundEnabled ? 'bg-brand-500' : 'bg-zinc-700'
                       }`}
                     >
                       <div
@@ -492,16 +497,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* Desktop Push notifications toggle */}
-                  <div className="flex items-center justify-between pt-3 border-t border-[#262633]">
+                  <div className="flex items-center justify-between pt-3 border-t border-line">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Всплывающие уведомления</span>
-                      <span className="text-[11px] text-zinc-500">Показывать уведомления браузера</span>
+                      <span className="font-semibold text-sm text-ink block">Всплывающие уведомления</span>
+                      <span className="text-[13px] text-secondary">Показывать уведомления браузера</span>
                     </div>
                     <button
                       type="button"
+                      role="switch" aria-label="Всплывающие уведомления" aria-checked={Boolean(desktopNotifications)}
                       onClick={handleRequestDesktopNotifications}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        desktopNotifications ? 'bg-[#FF7A00]' : 'bg-zinc-700'
+                      className={`shrink-0 w-11 h-6 rounded-full transition-colors relative p-0.5 ${
+                        desktopNotifications ? 'bg-brand-500' : 'bg-zinc-700'
                       }`}
                     >
                       <div
@@ -511,12 +517,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       />
                     </button>
                   </div>
-                  <div className="flex items-center justify-between pt-3 border-t border-[#262633]">
+                  <div className="flex items-center justify-between pt-3 border-t border-line">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Предпросмотр сообщений</span>
-                      <span className="text-[11px] text-zinc-500">Имя чата и текст в уведомлении</span>
+                      <span className="font-semibold text-sm text-ink block">Предпросмотр сообщений</span>
+                      <span className="text-[13px] text-secondary">Имя чата и текст в уведомлении</span>
                     </div>
-                    <button type="button" role="switch" aria-label="Предпросмотр сообщений" aria-checked={notificationPreview} onClick={() => setNotificationPreview(!notificationPreview)} className={`w-11 h-6 rounded-full p-0.5 transition-colors ${notificationPreview ? 'bg-[#FF7A00]' : 'bg-zinc-700'}`}>
+                    <button type="button" role="switch" aria-label="Предпросмотр сообщений" aria-checked={notificationPreview} onClick={() => setNotificationPreview(!notificationPreview)} className={`shrink-0 w-11 h-6 rounded-full p-0.5 transition-colors ${notificationPreview ? 'bg-brand-500' : 'bg-zinc-700'}`}>
                       <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${notificationPreview ? 'translate-x-5' : 'translate-x-0'}`} />
                     </button>
                   </div>
@@ -528,46 +534,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'privacy' && (
               <div className="space-y-5 max-w-lg">
                 {/* Vozdux TTL 14d Security Banner */}
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/15 to-orange-500/10 border border-orange-500/30 flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-orange-500/20 text-[#FF7A00] flex items-center justify-center flex-shrink-0 mt-0.5">
+                <div className="p-4 rounded-2xl bg-field border border-orange-500/30 flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-orange-500/20 text-accent flex items-center justify-center flex-shrink-0 mt-0.5">
                     <Clock className="w-5 h-5" />
                   </div>
                   <div>
-                    <h5 className="font-extrabold text-xs text-white">Протокол Vozdux TTL (14 дней)</h5>
-                    <p className="text-[11px] text-zinc-300 mt-1 leading-relaxed">
-                      Все сообщения в личных и групповых чатах защищены сквозным таймером самоуничтожения. Каждое сообщение автоматически и безвозвратно удаляется ровно через 14 дней с момента отправки.
+                    <h5 className="font-semibold text-sm text-ink">Срок хранения сообщений</h5>
+                    <p className="text-[13px] text-ink mt-1 leading-relaxed">
+                      Сообщения в личных и групповых чатах удаляются через 14 дней после отправки.
                     </p>
                   </div>
                 </div>
 
                 {/* Privacy toggles */}
-                <div className="p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-4">
+                <div className="p-4 rounded-2xl bg-field border border-line space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Кто видит время захода</span>
-                      <span className="text-[11px] text-zinc-500">Отображение статуса «в сети» в чатах</span>
+                      <span className="font-semibold text-sm text-ink block">Кто видит время захода</span>
+                      <span className="text-[13px] text-secondary">Отображение статуса «в сети» в чатах</span>
                     </div>
                     <select
                       value={profile.last_seen_visibility || 'all'}
                       disabled={privacyBusy}
                       onChange={(e) => void savePrivacy({ last_seen_visibility: e.target.value as 'all' | 'nobody' })}
-                      className="px-3 py-1.5 bg-[#141419] border border-[#2E2E3C] rounded-lg text-xs text-white focus:outline-none focus:border-[#FF7A00]"
+                      className="px-3 py-1.5 bg-field border border-line rounded-lg text-sm text-ink focus:outline-none focus:border-[#FF7A00]"
                     >
                       <option value="all">Все</option>
                       <option value="nobody">Никто</option>
                     </select>
                   </div>
 
-                  <div className="flex items-center justify-between pt-3 border-t border-[#262633]">
+                  <div className="flex items-center justify-between pt-3 border-t border-line">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Кто может добавлять в группы</span>
-                      <span className="text-[11px] text-zinc-500">Контакты — пользователи, с которыми есть личный чат</span>
+                      <span className="font-semibold text-sm text-ink block">Кто может добавлять в группы</span>
+                      <span className="text-[13px] text-secondary">Контакты — пользователи, с которыми есть личный чат</span>
                     </div>
                     <select
                       value={profile.group_invite_visibility || 'all'}
                       disabled={privacyBusy}
                       onChange={(e) => void savePrivacy({ group_invite_visibility: e.target.value as 'all' | 'contacts' })}
-                      className="px-3 py-1.5 bg-[#141419] border border-[#2E2E3C] rounded-lg text-xs text-white focus:outline-none focus:border-[#FF7A00]"
+                      className="px-3 py-1.5 bg-field border border-line rounded-lg text-sm text-ink focus:outline-none focus:border-[#FF7A00]"
                     >
                       <option value="all">Все пользователи</option>
                       <option value="contacts">Только контакты</option>
@@ -575,33 +581,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {privacyError && <p role="alert" className="text-sm text-rose-400">{privacyError}</p>}
-                <div className="p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-3">
+                {privacyError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{privacyError}</p>}
+                <div className="p-4 rounded-2xl bg-field border border-line space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center">
+                      <div className="hidden sm:flex shrink-0 w-8 h-8 rounded-xl bg-hover text-secondary items-center justify-center">
                         <Ghost className="w-4 h-4" />
                       </div>
                       <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-xs text-white">Режим невидимки</span>
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-sm text-ink">Режим невидимки</span>
+                          <span className="text-[13px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/20 text-accent border border-amber-500/30 font-mono">
                             VOZDUX++
                           </span>
                         </div>
-                        <span className="text-[11px] text-zinc-400 block mt-0.5">
+                        <span className="text-[13px] text-secondary block mt-0.5">
                           Скрывает профиль из поиска и списков участников групп
                         </span>
                       </div>
                     </div>
 
-                    {canUseGhostMode ? (
+                    {canUseGhostMode && (
                       <button
                         type="button"
-                        onClick={handleToggleGhost}
+                        role="switch" aria-label="Режим невидимки" aria-checked={Boolean(profile.is_hidden)}
+                      onClick={handleToggleGhost}
                         disabled={isTogglingGhost}
-                        className={`w-11 h-6 rounded-full transition-colors relative p-0.5 flex-shrink-0 ${
-                          profile.is_hidden ? 'bg-[#FF7A00]' : 'bg-zinc-700'
+                        className={`shrink-0 w-11 h-6 rounded-full transition-colors relative p-0.5 flex-shrink-0 ${
+                          profile.is_hidden ? 'bg-brand-500' : 'bg-zinc-700'
                         }`}
                       >
                         <div
@@ -610,39 +617,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }`}
                         />
                       </button>
-                    ) : (
-                      <span className="text-[10px] font-bold px-2 py-1 rounded bg-zinc-800 text-zinc-400 border border-zinc-700 select-none">
-                        Заблокировано 🔒
-                      </span>
                     )}
                   </div>
 
                   {!canUseGhostMode && (
-                    <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-200 text-[11px] leading-relaxed">
-                      ⚡ <strong>Эксклюзив Vozdux++:</strong> Режим невидимки доступен только пользователям с премиум-статусом Vozdux++ или Создателю.
+                    <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-accent text-[13px] leading-relaxed">
+                      Режим невидимки доступен пользователям Vozdux++ и владельцу сервиса.
                     </div>
                   )}
 
                   {ghostMsg && (
-                    <div className="p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-200 text-xs">
+                    <div className="p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-700 dark:text-purple-400 text-sm">
                       {ghostMsg}
                     </div>
                   )}
                 </div>
 
                 {/* Password Change Form */}
-                <form onSubmit={handleChangePassword} className="p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-3">
-                  <h5 className="font-bold text-xs text-white flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-[#FF7A00]" />
+                <form onSubmit={handleChangePassword} className="p-4 rounded-2xl bg-field border border-line space-y-3">
+                  <h5 className="font-semibold text-sm text-ink flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-accent" />
                     <span>Смена пароля</span>
                   </h5>
 
                   {passwordMsg && (
                     <div
-                      className={`p-2.5 rounded-lg text-xs ${
+                      className={`p-2.5 rounded-lg text-sm ${
                         passwordMsg.isError
-                          ? 'bg-rose-500/15 border border-rose-500/30 text-rose-400'
-                          : 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400'
+                          ? 'bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-400'
+                          : 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
                       }`}
                     >
                       {passwordMsg.text}
@@ -655,21 +658,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Новый пароль (минимум 6 символов)..."
-                      className="w-full px-3 py-2 bg-[#141419] border border-[#2E2E3C] rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                      className="w-full px-3 py-2 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                     />
                     <input
                       type="password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Повторите новый пароль..."
-                      className="w-full px-3 py-2 bg-[#141419] border border-[#2E2E3C] rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                      className="w-full px-3 py-2 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                     />
                   </div>
 
                   <button
                     type="submit"
                     disabled={isChangingPassword || !newPassword}
-                    className="px-4 py-2 bg-[#FF7A00] hover:bg-[#E66E00] disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-colors shadow-sm"
+                    className="px-4 py-2 bg-brand-500 hover:bg-[#E66E00] disabled:opacity-50 text-[#281705] font-semibold text-sm rounded-xl transition-colors shadow-sm"
                   >
                     {isChangingPassword ? 'Обновление...' : 'Обновить пароль'}
                   </button>
@@ -680,26 +683,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* 4. TAB: APPEARANCE & CHATS */}
             {activeTab === 'appearance' && (
               <div className="space-y-4 max-w-lg">
-                <div className="p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-4">
+                <div className="p-4 rounded-2xl bg-field border border-line space-y-4">
                   {/* Theme Switcher */}
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Цветовая тема</span>
-                      <span className="text-[11px] text-zinc-500">Тёмная или светлая тема оформления</span>
+                      <span className="font-semibold text-sm text-ink block">Цветовая тема</span>
+                      <span className="text-[13px] text-secondary">Нажмите, чтобы сменить тему</span>
                     </div>
                     <button
                       type="button"
                       onClick={toggleTheme}
-                      className="px-3 py-1.5 rounded-xl bg-[#141419] border border-[#2E2E3C] text-xs font-semibold text-zinc-200 hover:text-white flex items-center gap-2 transition-colors"
+                      className="px-3 py-1.5 rounded-xl bg-field border border-line text-sm font-semibold text-ink hover:text-ink flex items-center gap-2 transition-colors"
                     >
                       {theme === 'dark' ? (
                         <>
-                          <Moon className="w-3.5 h-3.5 text-[#FF7A00]" />
+                          <Moon className="w-3.5 h-3.5 text-accent" />
                           <span>Тёмная тема</span>
                         </>
                       ) : (
                         <>
-                          <Sun className="w-3.5 h-3.5 text-amber-500" />
+                          <Sun className="w-3.5 h-3.5 text-accent" />
                           <span>Светлая тема</span>
                         </>
                       )}
@@ -707,42 +710,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* Font Size in messages */}
-                  <div className="flex items-center justify-between pt-3 border-t border-[#262633]">
+                  <div className="flex items-center justify-between pt-3 border-t border-line">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Размер текста сообщений</span>
-                      <span className="text-[11px] text-zinc-500">Масштабирование текста внутри облачков</span>
+                      <span className="font-semibold text-sm text-ink block">Размер текста сообщений</span>
+                      <span className="text-[13px] text-secondary">Размер шрифта в переписке</span>
                     </div>
-                    <div className="flex bg-[#141419] rounded-xl p-1 border border-[#2E2E3C]">
+                    <div className="size-options flex bg-field rounded-xl p-1 border border-line">
                       {(['sm', 'md', 'lg'] as const).map((size) => (
                         <button
                           key={size}
                           type="button"
                           onClick={() => setFontSize(size)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                          className={`px-2.5 py-1 rounded-lg text-sm font-semibold transition-all ${
                             fontSize === size
-                              ? 'bg-[#FF7A00] text-white shadow-sm'
-                              : 'text-zinc-400 hover:text-white'
+                              ? 'bg-brand-500 text-[#281705] shadow-sm'
+                              : 'text-secondary hover:text-ink'
                           }`}
                         >
-                          {size === 'sm' ? '13px' : size === 'md' ? '14px' : '16px'}
+                          {size === 'sm' ? '14 px' : size === 'md' ? '16 px' : '18 px'}
                         </button>
                       ))}
                     </div>
                   </div>
 
                   {/* Send on Enter toggle */}
-                  <div className="flex items-center justify-between pt-3 border-t border-[#262633]">
+                  <div className="flex items-center justify-between pt-3 border-t border-line">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Отправка сообщений</span>
-                      <span className="text-[11px] text-zinc-500">
+                      <span className="font-semibold text-sm text-ink block">Отправка сообщений</span>
+                      <span className="text-[13px] text-secondary">
                         {sendOnEnter ? 'Нажатие Enter отправляет (Shift+Enter — перенос)' : 'Нажатие Ctrl+Enter отправляет'}
                       </span>
                     </div>
                     <button
                       type="button"
+                      role="switch" aria-label="Отправка по Enter" aria-checked={Boolean(sendOnEnter)}
                       onClick={() => setSendOnEnter(!sendOnEnter)}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        sendOnEnter ? 'bg-[#FF7A00]' : 'bg-zinc-700'
+                      className={`shrink-0 w-11 h-6 rounded-full transition-colors relative p-0.5 ${
+                        sendOnEnter ? 'bg-brand-500' : 'bg-zinc-700'
                       }`}
                     >
                       <div
@@ -759,33 +763,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* 5. TAB: DATA & STORAGE */}
             {activeTab === 'storage' && (
               <div className="space-y-4 max-w-lg">
-                <div className="p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-4">
+                <div className="p-4 rounded-2xl bg-field border border-line space-y-4">
                   <div>
-                    <span className="font-bold text-xs text-zinc-200 block">Клиентская оптимизация медиа</span>
-                    <span className="text-[11px] text-zinc-400 block mt-1 leading-relaxed">
+                    <span className="font-semibold text-sm text-ink block">Клиентская оптимизация медиа</span>
+                    <span className="text-[13px] text-secondary block mt-1 leading-relaxed">
                       В мессенджер встроена canvas-оптимизация изображений: фото перед отправкой автоматически конвертируются в WebP с разрешением до 1280px. Вес файла уменьшается до 90% без потери четкости.
                     </span>
-                    <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded text-[13px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                       ⚡ Включено и активно
                     </span>
                   </div>
 
-                  <div className="pt-3 border-t border-[#262633] flex items-center justify-between">
+                  <div className="pt-3 border-t border-line flex items-center justify-between">
                     <div>
-                      <span className="font-bold text-xs text-zinc-200 block">Кэш приложения</span>
-                      <span className="text-[11px] text-zinc-500">Очистить временные данные и сессионный кэш</span>
+                      <span className="font-semibold text-sm text-ink block">Кэш приложения</span>
+                      <span className="text-[13px] text-secondary">Очистить временные данные и сессионный кэш</span>
                     </div>
                     <button
                       type="button"
                       onClick={handleClearAppCache}
-                      className="px-3.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition-colors border border-zinc-700"
+                      className="px-3.5 py-1.5 rounded-xl bg-hover hover:bg-zinc-700 text-sm font-semibold text-ink transition-colors border border-line"
                     >
                       Очистить кэш
                     </button>
                   </div>
 
                   {cacheCleared && (
-                    <div className="p-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-1.5">
+                    <div className="p-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-sm flex items-center gap-1.5">
                       <Check className="w-3.5 h-3.5" />
                       <span>Кэш приложения успешно очищен!</span>
                     </div>

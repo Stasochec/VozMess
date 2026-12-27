@@ -12,7 +12,7 @@ import {
   LogOut,
   X,
   Clock,
-  Sparkles,
+  MessageCircle,
   Settings, Archive, ArchiveRestore, Pin, PinOff, Bell, BellOff, Bookmark, MoreVertical, Megaphone, CircleDot, CheckCheck,
 } from 'lucide-react';
 import { useChatStore } from '@/store/useChatStore';
@@ -23,7 +23,7 @@ import { Logo } from '@/components/ui/Logo';
 import { Avatar } from '@/components/ui/Avatar';
 import { UserBadges } from '@/components/ui/Badges';
 import { formatChatDate, getRemainingTTL } from '@/lib/dateUtils';
-import { Chat, ChatFilter, ChatPreference } from '@/types';
+import { Chat, ChatPreference } from '@/types';
 import { MessageSearchModal } from '@/components/chat/MessageSearchModal';
 
 interface SidebarProps {
@@ -53,6 +53,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [menuError, setMenuError] = useState('');
   const menuChat = chats.find(chat => chat.id === menuId);
   const menuPref = menuId ? chatPreferences[menuId] : undefined;
+  React.useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) { setMenuId(null); setIsDrawerOpen(false); }
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [busy]);
+
   const openMenu = (id: string) => { setMenuError(''); setMenuId(id); };
   const changePreference = async (patch: Partial<Omit<ChatPreference, 'chat_id'>>) => {
     if (!menuId || busy) return;
@@ -103,87 +111,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className="relative flex flex-col h-full w-full md:w-[340px] lg:w-[390px] flex-shrink-0 bg-white dark:bg-[#18181C] border-r border-[#E4E4E7] dark:border-[#26262F] select-none z-20">
-      {/* 1. TOP HEADER (Burger, Logo, New Chat) */}
-      <div className="flex items-center justify-between px-3.5 py-3 border-b border-[#E4E4E7] dark:border-[#26262F]">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsDrawerOpen(true)}
-            className="w-11 h-11 grid place-items-center rounded-xl text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-[#25252E] transition-colors"
-            title="Главное меню"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+    <aside className="inbox">
+      <header className="inbox-header">
+        <button className="tool" aria-label="Главное меню" title="Главное меню" onClick={() => setIsDrawerOpen(true)}><Menu /></button>
+        <Logo size={30} className="mr-auto" />
+        <button className="tool" title="Избранное" aria-label="Избранное" disabled={busy}
+          onClick={async () => { setBusy(true); await openSavedChat(); setBusy(false); }}><Bookmark /></button>
+        <button className="tool compose" title="Новый диалог" aria-label="Новый диалог" onClick={onOpenNewChat}><Edit /></button>
+      </header>
 
-          <Logo size="sm" variant="full" />
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button title="Избранное" aria-label="Избранное" disabled={busy}
-            onClick={async () => { setBusy(true); await openSavedChat(); setBusy(false); }}
-            className="p-2 rounded-xl text-[#FF7A00] hover:bg-orange-500/10 disabled:opacity-50">
-            <Bookmark className="w-5 h-5" />
-          </button>
-          <button
-            onClick={onOpenNewChat}
-            className="p-2 rounded-xl text-zinc-600 dark:text-zinc-400 hover:text-[#FF7A00] hover:bg-zinc-100 dark:hover:bg-[#25252E] transition-colors"
-            title="Новый диалог"
-          >
-            <Edit className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
-      {/* 2. SEARCH INPUT */}
-      <div className="px-3.5 py-2 flex gap-2 items-center">
-        <div className="relative min-w-0 flex-1">
-          <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3 top-2.5 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Поиск диалогов"
-            className="w-full pl-9 pr-8 py-2 bg-zinc-100 dark:bg-[#202027] border border-transparent focus:border-[#FF7A00] dark:focus:border-[#FF7A00] rounded-xl text-[16px] sm:text-sm text-zinc-800 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 transition-all focus:outline-none focus:ring-1 focus:ring-[#FF7A00]"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-2.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-        <button title="Поиск сообщений во всех чатах" aria-label="Поиск сообщений во всех чатах" onClick={() => setShowMessageSearch(true)} className="w-10 h-10 shrink-0 grid place-items-center rounded-xl bg-orange-500/10 text-orange-500 hover:bg-orange-500/20">
-          <MessageSquareText className="w-5 h-5" />
+      <div className="inbox-search">
+        <Search size={18} />
+        <input type="search" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && searchQuery.trim()) setShowMessageSearch(true);
+            if (e.key === 'Escape') setSearchQuery('');
+          }} aria-label="Поиск диалогов" placeholder="Поиск" />
+        <button className="tool" title="Поиск сообщений во всех чатах" aria-label="Поиск сообщений во всех чатах" onClick={() => setShowMessageSearch(true)}>
+          <MessageSquareText />
         </button>
       </div>
-      {showMessageSearch && <MessageSearchModal onClose={() => setShowMessageSearch(false)} />}
-
-      {/* 3. FOLDERS / TABS */}
-      <div className="flex px-3 border-b border-[#E4E4E7] dark:border-[#26262F] gap-1 overflow-x-auto no-scrollbar py-1">
-        {[
-          { id: 'all', label: 'Все чаты' },
+      {showMessageSearch && <MessageSearchModal initialQuery={searchQuery} onClose={() => setShowMessageSearch(false)} />}
+      <nav aria-label="Фильтры чатов" className="folders">
+        {([
+          { id: 'all', label: 'Все' },
           { id: 'direct', label: 'Личные' },
           { id: 'group', label: 'Группы' },
           { id: 'channel', label: 'Каналы' },
-          { id: 'unread', label: 'Непрочитанные' },
-          { id: 'archived', label: 'Архив' },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveFilter(tab.id as ChatFilter)}
-            className={`px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all ${
-              activeFilter === tab.id
-                ? 'bg-[#FF7A00]/15 text-[#FF7A00] dark:bg-[#FF7A00]/20'
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-            }`}
-          >
-            {tab.label}
+          { id: 'unread', label: 'Непрочитанные', icon: CircleDot },
+          { id: 'archived', label: 'Архив', icon: Archive },
+        ] as const).map(tab => (
+          <button key={tab.id} onClick={() => setActiveFilter(tab.id)}
+            aria-pressed={activeFilter === tab.id} aria-label={tab.label} title={tab.label}>
+            {'icon' in tab ? <tab.icon size={18} /> : tab.label}
+            {activeFilter === tab.id && <motion.span className="folder-indicator" layoutId="folder-indicator"
+              transition={{ type: 'spring', stiffness: 440, damping: 36 }} />}
           </button>
         ))}
-      </div>
-
+      </nav>
       {connection !== 'online' && (
         <div className="px-3 py-1 text-center text-[11px] text-orange-500 bg-orange-500/10">
           {connection === 'offline' ? 'Нет подключения' : 'Подключение…'}
@@ -196,21 +161,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
       {/* 4. CHAT LIST */}
-      <div className="flex-1 overflow-y-auto divide-y divide-transparent">
+      <div className="inbox-list slide-in" key={activeFilter}>
         {isLoadingChats ? (
-          <div className="p-8 text-center text-zinc-400 text-xs flex items-center justify-center gap-2">
+          <div className="p-8 text-center text-secondary text-sm flex items-center justify-center gap-2">
             <span className="w-4 h-4 border-2 border-[#FF7A00] border-t-transparent rounded-full animate-spin" />
             <span>Загрузка диалогов...</span>
           </div>
         ) : filteredChats.length === 0 ? (
-          <div className="p-8 text-center text-zinc-400 dark:text-zinc-500 text-xs space-y-2">
-            <p>{searchQuery.trim() ? "Ничего не найдено" : activeFilter === "archived" ? "Архив пуст" : activeFilter === "unread" ? "Все сообщения прочитаны" : "У вас пока нет активных диалогов"}</p>
-            <button
-              onClick={onOpenNewChat}
-              className="px-3 py-1.5 bg-[#FF7A00] hover:bg-[#E66E00] text-white font-bold text-xs rounded-lg transition-colors shadow-sm"
-            >
-              Начать новый чат
-            </button>
+          <div className="inbox-empty">
+            <MessageCircle size={36} strokeWidth={1.5} />
+            <p>{searchQuery.trim() ? "Диалоги не найдены" : activeFilter === "archived" ? "Архив пуст" : activeFilter === "unread" ? "Все сообщения прочитаны" : "Здесь появятся ваши чаты"}</p>
+            {searchQuery.trim() ? <button onClick={() => setShowMessageSearch(true)}>Искать в сообщениях</button> :
+              <button onClick={onOpenNewChat}>Начать новый чат</button>}
           </div>
         ) : (
           filteredChats.map((chat) => {
@@ -222,25 +184,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const ttl = chat.last_message ? getRemainingTTL(chat.last_message.expires_at) : null;
 
             return (
-              <div
-                key={chat.id}
-                role="button"
-                tabIndex={0}
-                aria-current={isActive ? "true" : undefined}
-                onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setActiveChatId(chat.id); } }}
-                onClick={() => setActiveChatId(chat.id)}
-                onContextMenu={e => { e.preventDefault(); openMenu(chat.id); }}
-                className={`flex items-center gap-3 px-3.5 py-3.5 cursor-pointer transition-colors relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500 ${
-                  isActive
-                    ? 'bg-[#FFEADC]/60 dark:bg-[#25252E]'
-                    : 'hover:bg-zinc-50 dark:hover:bg-[#1E1E24]'
-                }`}
-              >
-                {isActive && (
-                  <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 rounded-r-full bg-[#FF7A00]" />
-                )}
-
-                {chat.is_saved ? <div className="w-11 h-11 shrink-0 rounded-full grid place-items-center bg-orange-500 text-white"><Bookmark className="w-5 h-5" /></div> : <Avatar
+              <div key={chat.id} className="dialog-row" data-active={isActive} onContextMenu={e => { e.preventDefault(); openMenu(chat.id); }}>
+                <button className="dialog-main" aria-current={isActive ? 'true' : undefined} onClick={() => setActiveChatId(chat.id)}>
+                {chat.is_saved ? <div className="w-12 h-12 shrink-0 rounded-full grid place-items-center bg-orange-500 text-white"><Bookmark className="w-5 h-5" /></div> : <Avatar
                   name={name}
                   src={avatarSrc}
                   size="md"
@@ -270,7 +216,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     </div>
                     {chat.last_message && (
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap flex-shrink-0">
+                      <span className="dialog-time">
                         {formatChatDate(chat.last_message.created_at)}
                       </span>
                     )}
@@ -278,7 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   <div className="flex items-center justify-between text-xs">
                     <p
-                      className={`truncate text-[13px] pr-2 ${
+                      className={`truncate text-sm pr-2 ${
                         (chat.unread_count && chat.unread_count > 0) || chatPreferences[chat.id]?.marked_unread
                           ? 'text-zinc-900 dark:text-zinc-200 font-semibold'
                           : 'text-zinc-500 dark:text-zinc-400'
@@ -291,14 +237,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       ) : chat.last_message ? (
                         <>
                           {chat.last_message.is_system ? (
-                            <span className="text-[#FF7A00] font-semibold mr-1">СИСТЕМА</span>
+                            <span className="text-[#FF7A00] font-semibold mr-1">Объявление</span>
                           ) : chat.last_message.sender_id === profile?.id ? (
                             <span className="text-zinc-400">Вы: </span>
                           ) : null}
-                          {chat.last_message.content || 'Медиафайл'}
+                          {chat.last_message.content || chat.last_message.media_name || (chat.last_message.media_type === 'image' ? 'Фото' : 'Вложение')}
                         </>
                       ) : (
-                        <span className="italic text-zinc-400">Нет сообщений</span>
+                        'Нет сообщений'
                       )}
                     </p>
 
@@ -314,7 +260,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
 
                       {Boolean(chat.unread_count && chat.unread_count > 0) && (
-                        <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#FF7A00] text-white font-semibold text-xs flex items-center justify-center tabular-nums">
+                        <span className="unread-count" data-muted={chatPreferences[chat.id]?.muted}>
                           {chat.unread_count! > 99 ? '99+' : chat.unread_count}
                         </span>
                       )}
@@ -322,15 +268,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   </div>
                 </div>
-                <button aria-label={'Действия чата ' + name} aria-expanded={menuId === chat.id} onClick={e => { e.stopPropagation(); openMenu(chat.id); }} className="shrink-0 p-2 -mr-2 rounded-lg text-zinc-400 hover:bg-zinc-500/10"><MoreVertical className="w-4 h-4" /></button>
+                </button>
+                <button aria-label={'Действия чата ' + name} aria-expanded={menuId === chat.id}
+                  onClick={() => openMenu(chat.id)} className="row-actions"><MoreVertical size={18} /></button>
               </div>
             );
           })
         )}
       </div>
 
-      {menuChat && <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-5" onClick={() => { if (!busy) setMenuId(null); }}>
-        <section role="dialog" aria-modal="true" aria-label={getChatDisplayName(menuChat)} onClick={e => e.stopPropagation()} className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#202027] text-zinc-800 dark:text-zinc-100 shadow-xl p-3">
+      {menuChat && <div className="mobile-sheet fixed inset-0 z-50 bg-black/50 grid place-items-center p-5" onClick={() => { if (!busy) setMenuId(null); }}>
+        <section role="dialog" aria-modal="true" aria-label={getChatDisplayName(menuChat)} onClick={e => e.stopPropagation()} className="pop-in w-full max-w-xs rounded-2xl bg-surface text-zinc-800 dark:text-zinc-100 shadow-xl p-3">
           <div className="flex justify-between items-center p-2"><h3 className="font-bold truncate">{getChatDisplayName(menuChat)}</h3><button disabled={busy} aria-label="Закрыть" onClick={() => setMenuId(null)} className="p-2"><X className="w-4 h-4" /></button></div>
           {[
             { title: menuPref?.pinned_at ? 'Открепить' : 'Закрепить', icon: menuPref?.pinned_at ? PinOff : Pin, patch: { pinned_at: menuPref?.pinned_at ? null : new Date().toISOString() } },
@@ -341,166 +289,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {menuError && <p role="alert" className="p-2 text-xs text-rose-500">{menuError}</p>}
         </section>
       </div>}
-      {/* 5. SIDE DRAWER MENU */}
       <AnimatePresence>
-        {isDrawerOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsDrawerOpen(false)}
-              className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs"
-            />
-
-            <motion.div
-              initial={{ x: '-100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '-100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 250 }}
-              className="fixed left-0 top-0 bottom-0 w-[300px] sm:w-[320px] bg-white dark:bg-[#18181C] border-r border-[#E4E4E7] dark:border-[#282833] shadow-2xl z-50 flex flex-col justify-between"
-            >
-              <div>
-                {/* Profile Header in Drawer */}
-                <div
-                  onClick={() => {
-                    setIsDrawerOpen(false);
-                    if (onOpenSettings) onOpenSettings('profile');
-                    else onOpenProfile();
-                  }}
-                  className="p-5 bg-gradient-to-br from-[#FF9500] to-[#FF5500] text-white cursor-pointer hover:brightness-105 transition-all"
-                >
-                  <div className="flex items-center justify-between mb-3">
-                    <Avatar
-                      name={profile?.display_name || 'Vozduxan'}
-                      src={profile?.avatar_url}
-                      size="lg"
-                    />
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsDrawerOpen(false);
-                      }}
-                      className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/20 transition-colors"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h4 className="font-extrabold text-sm text-white">
-                        {profile?.display_name || 'Пользователь'}
-                      </h4>
-                      {profile && (
-                        <UserBadges
-                          role={profile.role}
-                          username={profile.username}
-                          isVerified={profile.is_verified}
-                          hasVozduxPlus={profile.has_vozdux_plus}
-                        />
-                      )}
-                    </div>
-                    <p className="text-xs text-white/85 font-mono">
-                      @{profile?.username || 'user'}
-                    </p>
-                    {profile?.custom_title && (
-                      <span className="inline-block mt-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-black/30 text-amber-200">
-                        {profile.custom_title}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Drawer Items */}
-                <div className="py-2 space-y-0.5">
-                  {/* «ПАНЕЛЬ БОГА» — ТОЛЬКО ДЛЯ @stasochec, ДЛЯ ДРУГИХ ПОЛНОСТЬЮ ОТСУТСТВУЕТ В DOM */}
-                  {isGod && (
-                    <button
-                      onClick={() => {
-                        setIsDrawerOpen(false);
-                        onOpenGodPanel();
-                      }}
-                      className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-black text-amber-500 hover:bg-amber-500/10 transition-colors group"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform shadow-[0_0_10px_rgba(255,180,0,0.3)]">
-                          <Crown className="w-4 h-4 fill-amber-400" />
-                        </div>
-                        <span>Панель Бога 👑</span>
-                      </div>
-                      <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
-                        @stasochec
-                      </span>
-                    </button>
-                  )}
-
-                  {/* Profile */}
-                  <button
-                    onClick={() => {
-                      setIsDrawerOpen(false);
-                      if (onOpenSettings) onOpenSettings('profile');
-                      else onOpenProfile();
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#202027] transition-colors"
-                  >
-                    <User className="w-4 h-4 text-zinc-400" />
-                    <span>Мой профиль</span>
-                  </button>
-
-                  {/* Telegram-style General Settings */}
-                  <button
-                    onClick={() => {
-                      setIsDrawerOpen(false);
-                      if (onOpenSettings) onOpenSettings('notifications');
-                      else onOpenProfile();
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#202027] transition-colors"
-                  >
-                    <Settings className="w-4 h-4 text-[#FF7A00]" />
-                    <span>Настройки</span>
-                  </button>
-
-                  {/* Theme Switcher */}
-                  <button
-                    onClick={toggleTheme}
-                    className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#202027] transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      {theme === 'dark' ? (
-                        <Moon className="w-4 h-4 text-[#FF9500]" />
-                      ) : (
-                        <Sun className="w-4 h-4 text-amber-500" />
-                      )}
-                      <span>Ночной режим</span>
-                    </div>
-                    <span className="text-[11px] text-zinc-400">
-                      {theme === 'dark' ? 'Вкл' : 'Выкл'}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Drawer Footer with Sign Out */}
-              <div className="p-4 border-t border-[#E4E4E7] dark:border-[#282833] space-y-2">
-                <div className="text-[10px] text-zinc-400 text-center">
-                  Vozduxan
-                </div>
-
-                <button
-                  onClick={() => {
-                    signOut();
-                    setIsDrawerOpen(false);
-                  }}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold text-rose-500 hover:bg-rose-500/10 transition-colors"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Выйти из аккаунта</span>
-                </button>
-              </div>
-            </motion.div>
-          </>
-        )}
+        {isDrawerOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }} className="drawer-mask" onClick={() => setIsDrawerOpen(false)}>
+          <motion.div role="dialog" aria-modal="true" aria-label="Главное меню" className="drawer"
+            initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ duration: 0.2, ease: 'easeOut' }}
+            onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-start">
+              <Avatar name={profile?.display_name || 'Vozduxan'} src={profile?.avatar_url} size="lg" />
+              <button className="tool" aria-label="Закрыть меню" onClick={() => setIsDrawerOpen(false)}><X /></button>
+            </div>
+            <div className="flex gap-2 items-center mt-3 font-semibold">
+              <span className="truncate">{profile?.display_name}</span>
+              {profile && <UserBadges role={profile.role} username={profile.username} isVerified={profile.is_verified}
+                hasVozduxPlus={profile.has_vozdux_plus} customTitle={profile.custom_title} />}
+            </div>
+            <p className="text-sm text-[var(--secondary)] truncate">@{profile?.username}</p>
+            <nav>
+              <button onClick={() => { setIsDrawerOpen(false); onOpenSettings ? onOpenSettings('profile') : onOpenProfile(); }}><User />Мой профиль</button>
+              <button onClick={() => { setIsDrawerOpen(false); void openSavedChat(); }}><Bookmark />Избранное</button>
+              <button onClick={() => { setIsDrawerOpen(false); setActiveFilter('archived'); }}><Archive />Архив</button>
+              <button onClick={() => { setIsDrawerOpen(false); setActiveFilter('unread'); }}><CircleDot />Непрочитанные</button>
+              <button onClick={() => { setIsDrawerOpen(false); onOpenSettings ? onOpenSettings('notifications') : onOpenProfile(); }}><Settings />Настройки</button>
+              <button onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</button>
+              {isGod && <button onClick={() => { setIsDrawerOpen(false); onOpenGodPanel(); }}><Crown />Панель Бога</button>}
+            </nav>
+            <button className="drawer-exit" onClick={() => { if (window.confirm('Выйти из аккаунта?')) void signOut(); }}><LogOut />Выйти из аккаунта</button>
+          </motion.div>
+        </motion.div>}
       </AnimatePresence>
     </aside>
   );

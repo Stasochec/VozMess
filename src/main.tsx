@@ -1,7 +1,12 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { MotionConfig } from 'framer-motion';
+import '@fontsource-variable/golos-text';
 import './styles/index.css';
+import './styles/access.css';
+import './styles/messenger.css';
+import './styles/mobile.css';
 
 // Register PWA service worker automatically
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -14,6 +19,8 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <MotionConfig reducedMotion="user">
+      <App />
+    </MotionConfig>
   </React.StrictMode>
 );

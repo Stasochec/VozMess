@@ -17,9 +17,11 @@ import { useThemeStore } from '@/store/useThemeStore';
 import { usePresenceStore } from '@/store/usePresenceStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
+import { useMobileViewport } from '@/lib/useMobileViewport';
 import { Profile, Chat } from '@/types';
 
 function MessengerScreen() {
+  useMobileViewport();
   const { init: initAuth, user, isInitialLoading } = useAuthStore();
   const { fetchChats, startSession, stopSession, activeChatId, setActiveChatId, accountId } =
     useChatStore();
@@ -42,6 +44,7 @@ function MessengerScreen() {
 
   // Sync theme attribute with documentElement
   useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#1c1d21' : '#ffffff');
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
@@ -123,12 +126,12 @@ function MessengerScreen() {
   // 2. LOADING SCREEN WHILE CHECKING STORED SESSION
   if (isInitialLoading) {
     return (
-      <div className="h-[100dvh] w-[100dvw] flex flex-col items-center justify-center bg-[#0F0F12] select-none text-zinc-100 font-sans">
+      <div className="h-[100dvh] w-[100dvw] flex flex-col items-center justify-center app-shell">
         <div className="flex flex-col items-center gap-6">
           <Logo size="xl" variant="icon-only" />
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-400">
             <span className="w-4 h-4 border-2 border-[#FF7A00] border-t-transparent rounded-full animate-spin" />
-            <span>Подключение к Vozduxan Core...</span>
+            <span>Подключение…</span>
           </div>
         </div>
       </div>
@@ -141,19 +144,15 @@ function MessengerScreen() {
   }
 
   if (accountId !== user.id) {
-    return <div className="h-[100dvh] flex items-center justify-center bg-[#0F0F12] text-zinc-400">Подключение…</div>;
+    return <div className="h-[100dvh] flex items-center justify-center bg-surface text-secondary">Подключение…</div>;
   }
 
   // 4. MAIN MESSENGER INTERFACE
   return (
-    <div className="flex flex-col h-[100dvh] w-[100dvw] bg-[#0F0F12] text-zinc-100 overflow-hidden font-sans">
-      <div className="flex-1 flex w-full h-full overflow-hidden relative">
+    <div className="app-shell flex flex-col h-[100dvh] w-full overflow-hidden">
+      <div className="panes flex-1 flex w-full h-full overflow-hidden relative" data-chat-open={!!activeChatId}>
         {/* Left Sidebar */}
-        <div
-          className={`h-full ${
-            activeChatId ? 'hidden md:flex' : 'flex w-full md:w-auto'
-          }`}
-        >
+        <div className="inbox-pane">
           <Sidebar
             onOpenGodPanel={() => setIsGodPanelOpen(true)}
             onOpenProfile={() => {
@@ -169,11 +168,7 @@ function MessengerScreen() {
         </div>
 
         {/* Right Active Chat Pane */}
-        <div
-          className={`flex-1 h-full ${
-            activeChatId ? 'flex w-full' : 'hidden md:flex'
-          }`}
-        >
+        <div className="chat-pane">
           <ChatArea
             key={user.id + ":" + (activeChatId || "empty")}
             onBack={() => setActiveChatId(null)}
@@ -183,7 +178,7 @@ function MessengerScreen() {
         </div>
       </div>
 
-      {inviteError && <div role="alert" className="fixed z-50 bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md flex items-center gap-3 rounded-xl bg-[#24242e] border border-orange-500/40 p-4 text-sm shadow-xl"><span className="flex-1">{inviteError}</span><button onClick={() => setInviteError(null)} className="font-semibold text-orange-400">Закрыть</button></div>}
+      {inviteError && <div role="alert" className="fixed z-50 bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md flex items-center gap-3 rounded-xl bg-surface border border-orange-500/40 p-4 text-sm shadow-xl"><span className="flex-1">{inviteError}</span><button onClick={() => setInviteError(null)} className="font-semibold text-orange-400">Закрыть</button></div>}
       {/* Modals */}
       {isGodPanelOpen && (
         <GodAdminPanel isOpen={isGodPanelOpen} onClose={() => setIsGodPanelOpen(false)} />

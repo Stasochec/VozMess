@@ -7,87 +7,12 @@ if (!fs.existsSync(publicDir)) {
   fs.mkdirSync(publicDir, { recursive: true });
 }
 
-// 1. High-tech, sleek Vozduxan vector icon SVG
-const iconSvg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <defs>
-    <!-- Rich Orange Theme Gradients -->
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF9500" />
-      <stop offset="50%" stop-color="#FF7A00" />
-      <stop offset="100%" stop-color="#FF4D00" />
-    </linearGradient>
-
-    <linearGradient id="glowGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.35" />
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
-    </linearGradient>
-
-    <linearGradient id="jetGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF" />
-      <stop offset="100%" stop-color="#FFF3E8" />
-    </linearGradient>
-
-    <linearGradient id="streamGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#FFE0B2" stop-opacity="0.95" />
-      <stop offset="100%" stop-color="#FFFFFF" />
-    </linearGradient>
-
-    <filter id="vortexShadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#802800" flood-opacity="0.4" />
-    </filter>
-
-    <filter id="streamGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="8" result="blur" />
-      <feComposite in="SourceGraphic" in2="blur" operator="over" />
-    </filter>
-  </defs>
-
-  <!-- Base Squircle -->
-  <rect x="0" y="0" width="512" height="512" rx="124" fill="url(#bgGrad)" />
-  <rect x="0" y="0" width="512" height="256" rx="124" fill="url(#glowGrad)" />
-
-  <!-- Ambient Air Ring Orbit -->
-  <circle cx="256" cy="256" r="176" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="4" stroke-dasharray="14 14" />
-  
-  <!-- VOZDUXAN Vortex Stream & Speech V Wing -->
-  <g filter="url(#vortexShadow)">
-    <!-- Primary Air Stream Flow (Vortex swirl converting into speech bubble tail) -->
-    <path d="M 132 292 C 124 230, 168 156, 252 148 C 342 140, 396 200, 388 280 C 382 342, 326 384, 256 384 C 206 384, 164 366, 138 344 L 112 376 C 104 386, 92 378, 96 366 L 114 308 C 110 298, 110 286, 112 274"
-          fill="none" stroke="url(#streamGrad)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
-
-    <!-- Center Dynamic Supersonic V-Wing -->
-    <path d="M 172 196 L 252 352 C 258 364, 274 364, 280 352 L 358 196"
-          fill="none" stroke="url(#jetGrad)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" />
-
-    <!-- Inner Core Air Velocity Blade -->
-    <path d="M 232 220 L 266 288 L 300 220"
-          fill="none" stroke="#FF7A00" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
-
-    <!-- Leading Edge High-speed Air Stream Spark -->
-    <circle cx="362" cy="192" r="14" fill="#FFFFFF" filter="url(#streamGlow)" />
-    <circle cx="168" cy="192" r="10" fill="#FFFFFF" filter="url(#streamGlow)" />
-  </g>
-</svg>
-`;
-
-// 2. Favicon SVG (simplified clean version for small tab sizes)
-const faviconSvg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <defs>
-    <linearGradient id="favBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF9500" />
-      <stop offset="100%" stop-color="#FF5500" />
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="32" fill="url(#favBg)" />
-  <!-- Dynamic V Air Stream -->
-  <path d="M 32 46 L 64 96 L 96 46" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="96" cy="46" r="6" fill="#FFFFFF" />
-  <!-- Swirl loop -->
-  <path d="M 38 78 C 30 92, 48 100, 64 100 C 90 100, 104 84, 104 64" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="7" stroke-linecap="round" />
-</svg>
-`;
+const mark = 'M20 2C9.5 2 1.5 9.7 1.5 19.5c0 3.9 1.3 7.3 3.4 10.2L2.6 37c-.3 1.1.6 1.9 1.7 1.5l8.4-3.2c2.2 1 4.7 1.6 7.3 1.6 10.4 0 18.5-7.7 18.5-17.4S30.4 2 20 2Zm-9.8 10.4h5.3l4.8 11.5 5-11.5h5L22.5 29H18Z';
+const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52" width="512" height="512">
+  <rect width="52" height="52" rx="12" fill="#FF7A00"/>
+  <path transform="translate(6 6)" fill="white" fill-rule="evenodd" d="${mark}"/>
+</svg>`;
+const faviconSvg = iconSvg;
 
 async function generate() {
   console.log('Writing vector SVGs...');

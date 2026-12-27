@@ -27,22 +27,14 @@ const onlineBadgeSizes = {
   '2xl': 'w-5 h-5',
 };
 
-// Generates warm orange/amber/coral tones based on user name
-const getGradientByName = (name: string) => {
-  const gradients = [
-    'from-orange-500 to-amber-600',
-    'from-amber-500 to-orange-600',
-    'from-rose-500 to-orange-500',
-    'from-orange-600 to-red-600',
-    'from-yellow-500 to-orange-600',
-    'from-amber-600 to-rose-600',
-  ];
+const avatarColor = (name: string) => {
+  const colors = ['#af5834', '#577192', '#88719d', '#547c74', '#bd625d', '#82654a', '#577d9e'];
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = name.charCodeAt(i) + ((hash << 5) - hash);
   }
-  const index = Math.abs(hash) % gradients.length;
-  return gradients[index];
+  const index = Math.abs(hash) % colors.length;
+  return colors[index];
 };
 
 export const Avatar: React.FC<AvatarProps> = ({
@@ -61,22 +53,19 @@ export const Avatar: React.FC<AvatarProps> = ({
     .join('')
     .toUpperCase();
 
-  const gradient = getGradientByName(name || 'V');
+  const [broken, setBroken] = React.useState<string | null>(null);
 
   return (
     <div className={`relative inline-block flex-shrink-0 select-none ${className}`}>
       <div
-        className={`${sizeClasses[size]} rounded-full overflow-hidden flex items-center justify-center font-bold text-white shadow-md bg-gradient-to-tr ${gradient}`}
+        className={`${sizeClasses[size]} rounded-full overflow-hidden flex items-center justify-center font-medium text-white`} style={{ backgroundColor: avatarColor(name || "V") }}
       >
-        {src ? (
+        {src && src !== broken ? (
           <img
             src={src}
             alt={name}
             className="w-full h-full object-cover"
-            onError={(e) => {
-              // Hide broken image and reveal gradient initials
-              (e.target as HTMLElement).style.display = 'none';
-            }}
+            onError={() => setBroken(src)}
           />
         ) : (
           <span>{initials}</span>
@@ -85,7 +74,7 @@ export const Avatar: React.FC<AvatarProps> = ({
 
       {showBadge && isOnline && (
         <span
-          className={`absolute bottom-0 right-0 ${onlineBadgeSizes[size]} bg-emerald-500 border-2 border-[#18181C] dark:border-[#18181C] rounded-full ring-1 ring-emerald-400/50 shadow-sm`}
+          className={`absolute bottom-0 right-0 ${onlineBadgeSizes[size]} bg-emerald-500 border-2 border-white dark:border-[#191a1d] rounded-full`}
           title="В сети"
         />
       )}

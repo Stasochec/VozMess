@@ -47,8 +47,8 @@ export function RegistrationInvitesPanel() {
 
   return (
     <section className="rounded-2xl border border-orange-500/30 bg-orange-500/5 p-4 space-y-3">
-      <h3 className="font-bold text-sm flex items-center gap-2">
-        <KeyRound className="w-4 h-4 text-[#FF7A00]" /> Регистрация друзей
+      <h3 className="font-semibold text-sm flex items-center gap-2">
+        <KeyRound className="w-4 h-4 text-accent" /> Регистрация друзей
       </h3>
       {state && <>
         <label className="flex gap-3 items-center justify-between text-sm">
@@ -56,9 +56,9 @@ export function RegistrationInvitesPanel() {
           <input type="checkbox" className="accent-[#FF7A00] w-5 h-5" checked={state.invite_only}
             disabled={busy} onChange={e => void perform('configure', undefined, e.target.checked)} />
         </label>
-        <p className="text-xs text-zinc-400">Код действует 7 дней и позволяет создать один аккаунт.</p>
+        <p className="text-sm text-secondary">Код действует 7 дней и позволяет создать один аккаунт.</p>
         <button disabled={busy} onClick={() => void perform('create')}
-          className="rounded-xl bg-[#FF7A00] text-white px-4 py-2 text-sm font-semibold disabled:opacity-50">
+          className="rounded-xl bg-brand-500 text-[#281705] px-4 py-2 text-sm font-semibold disabled:opacity-50">
           Создать код
         </button>
         <div className="space-y-2 max-h-64 overflow-auto">
@@ -67,18 +67,18 @@ export function RegistrationInvitesPanel() {
               Date.parse(invite.expires_at) <= Date.now() ? 'Истёк' : '';
             return (
               <div key={invite.code} className="rounded-xl border border-white/10 p-3 space-y-2">
-                <input readOnly value={invite.code} aria-label="Код приглашения" className="w-full font-mono text-xs bg-transparent" onFocus={e => e.target.select()} />
-                {status ? <p className="text-xs text-zinc-400">{status}</p> :
-                  <div className="flex items-center gap-3 text-xs">
-                    <button onClick={() => void copy(invite.code)} className="text-orange-400 font-semibold">{copied === invite.code ? 'Скопировано' : 'Копировать'}</button>
-                    <button disabled={busy} onClick={() => void perform('revoke', invite.code)} className="text-zinc-400">Отозвать</button>
+                <input readOnly value={invite.code} aria-label="Код приглашения" className="w-full font-mono text-sm bg-transparent" onFocus={e => e.target.select()} />
+                {status ? <p className="text-sm text-secondary">{status}</p> :
+                  <div className="flex items-center gap-3 text-sm">
+                    <button onClick={() => void copy(invite.code)} className="text-accent font-semibold">{copied === invite.code ? 'Скопировано' : 'Копировать'}</button>
+                    <button disabled={busy} onClick={() => void perform('revoke', invite.code)} className="text-secondary">Отозвать</button>
                   </div>}
               </div>
             );
           })}
         </div>
       </>}
-      {error && <p role="alert" className="text-xs text-rose-400">{error}</p>}
+      {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{error}</p>}
     </section>
   );
 }

@@ -1,0 +1,143 @@
+:root {
+  --screen-height: 100dvh;
+  --screen-top: 0px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+.app-shell, .access, .app-shell .fixed.inset-0, .drawer-mask {
+  height: var(--screen-height);
+  top: var(--screen-top);
+  bottom: auto;
+}
+.app-shell, .access { position: relative; }
+.inbox-pane, .chat-pane { display: flex; height: 100%; min-width: 0; }
+.chat-pane { flex: 1; }
+.app-shell input, .app-shell textarea { min-width: 0; }
+.conversation > footer { flex-shrink: 0; }
+.emoji-panel { overflow-y: auto; max-height: calc(var(--screen-height) - 84px); }
+
+/* Single pane on phones, including landscape phones with a wide viewport. */
+@media (max-width: 767px), (max-width: 1024px) and (max-height: 520px) {
+  .panes { padding-inline: var(--safe-left) var(--safe-right); }
+  .panes[data-chat-open=true] .inbox-pane, .panes[data-chat-open=false] .chat-pane { display: none; }
+  .inbox-pane, .inbox { width: 100%; border-right: 0; }
+  .chat-back { display: grid; place-items: center; flex: none; }
+  .app-shell :is(input, textarea, select) { font-size: 16px; }
+  .dialog-main { padding: 12px 0 12px 13px; }
+  .row-actions { width: 40px; height: 48px; }
+  .drawer { padding-left: calc(20px + var(--safe-left)); }
+  .conversation-header > div { gap: 0; }
+  .conversation-header h3 { font-size: 15px; }
+  .conversation-header { padding-inline: 6px; }
+  .bubble-more { display: none; }
+  .composer { padding: 0 8px max(8px, var(--safe-bottom)); }
+  .composer-line { padding: 5px; gap: 2px; }
+  .composer-line .tool, .composer-line textarea { min-height: 44px; }
+  .composer-line textarea { padding-block: 11px; }
+  .chat-search button { width: 38px; height: 40px; flex: none; }
+  .selection-bar > div { gap: 4px; }
+  .selection-bar > div > div { gap: 1px; }
+  .selection-count { flex-direction: column; align-items: start; gap: 2px; }
+  .selection-count button { margin: 0; }
+  .selection-bar button[title] { min-width: 40px; min-height: 42px; justify-content: center; }
+  .selection-bar > div > div:last-child > span {
+    position: absolute;
+    bottom: calc(74px + var(--safe-bottom));
+    left: 12px;
+    background: var(--surface);
+  }
+  .mobile-page, .mobile-sheet {
+    padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+    overscroll-behavior: contain;
+  }
+  .mobile-page > :first-child, .mobile-sheet > :first-child {
+    width: 100%;
+    max-width: none;
+    max-height: 100%;
+    border: 0;
+    padding-bottom: var(--safe-bottom);
+    overflow-wrap: anywhere;
+  }
+  .mobile-page > :first-child { height: 100%; border-radius: 0; }
+  .mobile-sheet { align-items: end; }
+  .mobile-sheet > :first-child { border-radius: 22px 22px 0 0; overflow-y: auto; }
+  .mobile-page button[title="Закрыть"], .mobile-sheet button[title="Закрыть"] {
+    min-height: 42px;
+    min-width: 42px;
+    display: grid;
+    place-items: center;
+  }
+  .settings-page > :first-child { flex-direction: column; }
+  .settings-page aside { width: 100%; }
+  .settings-page aside > div:first-child { padding-block: 6px; }
+  .preferences[data-tab=profile] form > .flex { flex-wrap: wrap; }
+  .preferences[data-tab=profile] form > .flex > .flex-1 { min-width: min(200px, 100%); }
+  .user-page > :first-child { display: block; overflow-y: auto; }
+  .group-page .justify-between { flex-wrap: wrap; gap: 8px; }
+  .forward-sheet > section { display: flex; flex-direction: column; }
+  .forward-sheet > section > :last-child { min-height: 0; max-height: calc(var(--screen-height) - 152px); }
+  .message-actions {
+    position: absolute !important;
+    inset: auto max(8px, var(--safe-right)) max(8px, var(--safe-bottom)) max(8px, var(--safe-left)) !important;
+    width: auto !important;
+    max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 20px) !important;
+    border-radius: 20px;
+  }
+  .message-actions button { min-height: 44px; font-size: 15px; }
+  .message-actions > div:first-child button { font-size: 23px; flex: 1; }
+  .message-actions > div:first-child { background: var(--surface); position: sticky; top: 0; }
+}
+@media (max-width: 374px) {
+  .conversation-header > button { width: 39px; }
+  .conversation-header > div > button:disabled, .conversation-header > div > button:not(.chat-back) { gap: 6px; }
+  .conversation-header h3 { font-size: 14px; }
+  .dialog-main { gap: 9px; }
+  .chat-search { padding-inline: 5px; gap: 1px; }
+  .chat-search button { width: 33px; }
+}
+.short-screen .conversation-header, .short-screen .inbox-header {
+  min-height: calc(49px + var(--safe-top));
+}
+.short-screen .conversation-header > div > button:not(.chat-back) { padding-block: 0; }
+.short-screen .conversation-header .w-11.h-11.rounded-full { width: 38px; height: 38px; }
+.short-screen .composer-line textarea { max-height: 66px; }
+.short-screen .composer { padding-bottom: max(4px, var(--safe-bottom)); }
+.short-screen .pinned-banner { display: none; }
+.short-screen .inbox-search { margin-top: 3px; }
+.short-screen .access-panel { min-height: auto; }
+.short-screen .access-art { height: 68px; background-position: center 12%; }
+.short-screen .chat-search { padding-block: 2px; }
+.short-screen .mobile-page > :first-child { max-height: 100%; }
+.short-screen .search-page header, .short-screen .search-page header + div { padding-block: 4px; }
+.short-screen .settings-page aside > div:first-child { padding-block: 0; }
+.short-screen .settings-page aside select { margin-block: 4px; }
+@media (max-width: 1024px) and (max-height: 520px) {
+  .access { grid-template-columns: 37% 1fr; }
+  .access-art { padding-left: max(24px, var(--safe-left)); }
+  .access-panel { padding: 24px max(32px, var(--safe-right)) 16px 24px; }
+  .access h1 { font-size: 24px; margin-bottom: 18px; }
+  .theme-action { top: 10px; right: max(16px, var(--safe-right)); }
+  .settings-page aside > :is(div,select) { display: none; }
+  .settings-page aside > div:first-child { display: flex; }
+  .settings-page aside > div:first-child button, .settings-page aside > select { display: block; }
+  .settings-page main > header { display: none; }
+}
+@media (min-width: 800px) and (max-height: 520px) {
+  .short-screen .access .access-art { height: 100%; background-position: center; }
+  .access-panel { padding-top: 55px; }
+}
+@media (pointer: coarse) {
+  .bubble-more { display: none; }
+  .app-shell :is(input, textarea, select) { font-size: 16px; }
+}
+
+
+.preferences [role=switch] { position: relative; }
+.preferences [role=switch]::before { content: ''; position: absolute; inset: -10px -5px; }
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  .mobile-sheet > section, .panes[data-chat-open=false] .inbox-pane {
+    animation: lift .2s ease-out;
+  }
+}

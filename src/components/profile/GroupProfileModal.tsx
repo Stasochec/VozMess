@@ -462,35 +462,35 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md select-none"
+      className="mobile-page group-page fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 select-none"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-lg bg-[#16161C] border border-[#2B2B38] rounded-3xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.8)] overflow-hidden text-zinc-100 flex flex-col max-h-[90vh]"
+        className="w-full max-w-lg bg-surface border border-line rounded-2xl overflow-hidden text-ink flex flex-col max-h-[90dvh]"
       >
         {/* MODAL HEADER */}
-        <div className="px-5 py-4 border-b border-[#2B2B38] bg-[#1A1A22] flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-line bg-field flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             {isEditingSettings ? (
               <button
                 onClick={() => setIsEditingSettings(false)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+                className="p-1.5 rounded-xl text-secondary hover:text-ink hover:bg-hover transition-colors"
                 title="Назад к профилю"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
             ) : null}
 
-            <h3 className="font-extrabold text-sm sm:text-base text-white flex items-center gap-2">
+            <h3 className="font-semibold text-sm sm:text-base text-ink flex items-center gap-2">
               <span>{isEditingSettings ? (isChannel ? 'Настройки канала' : 'Настройки группы') : (isChannel ? 'Информация о канале' : 'Информация о группе')}</span>
               {!isEditingSettings && (
                 <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                  className={`text-[13px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${
                     chat.is_private
-                      ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                      : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                      ? 'bg-amber-500/15 text-accent border border-amber-500/30'
+                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
                   }`}
                 >
                   {chat.is_private ? <Lock className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
@@ -504,7 +504,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
             {!isEditingSettings && isAdmin && (
               <button
                 onClick={() => setIsEditingSettings(true)}
-                className="p-2 rounded-xl text-zinc-400 hover:text-[#FF7A00] hover:bg-[#FF7A00]/10 transition-colors"
+                className="p-2 rounded-xl text-secondary hover:text-accent hover:bg-[#FF7A00]/10 transition-colors"
                 title="Редактировать группу"
               >
                 <Settings className="w-5 h-5" />
@@ -513,7 +513,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
             <button
               onClick={onClose}
-              className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="p-2 rounded-xl text-secondary hover:text-ink hover:bg-hover transition-colors"
               title="Закрыть"
             >
               <X className="w-5 h-5" />
@@ -527,14 +527,14 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
         {!isEditingSettings ? (
           <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/40">
             {/* HERO BANNER & GROUP INFO */}
-            <div className="pt-8 pb-6 px-6 bg-gradient-to-b from-[#2B1A0F] via-[#1E140F] to-[#16161C] flex flex-col items-center text-center">
+            <div className="pt-8 pb-6 px-6 bg-field flex flex-col items-center text-center">
               {/* Group Avatar */}
               <div className="mb-3 relative group">
                 <Avatar name={chat.title || 'Группа'} src={chat.avatar_url} size="xl" />
                 {isAdmin && (
                   <button
                     onClick={() => setIsEditingSettings(true)}
-                    className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity"
+                    className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-ink transition-opacity"
                     title="Изменить фото группы"
                   >
                     <Edit3 className="w-5 h-5" />
@@ -542,12 +542,12 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                 )}
               </div>
 
-              <h2 className="font-extrabold text-xl text-white tracking-wide">
+              <h2 className="font-semibold text-xl text-ink tracking-wide">
                 {chat.title || 'Группа'}
               </h2>
 
-              <div className="flex items-center gap-2 text-xs text-zinc-400 mt-1">
-                <span className="flex items-center gap-1 font-semibold text-[#FF7A00]">
+              <div className="flex items-center gap-2 text-sm text-secondary mt-1">
+                <span className="flex items-center gap-1 font-semibold text-accent">
                   <Users className="w-3.5 h-3.5" />
                   <span>
                     {visibleMembers.length}{' '}
@@ -555,17 +555,17 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   </span>
                 </span>
                 <span>•</span>
-                <span className="flex items-center gap-1 text-zinc-400">
+                <span className="flex items-center gap-1 text-secondary">
                   <Calendar className="w-3.5 h-3.5" />
                   <span>{chat.created_at ? formatChatDate(chat.created_at) : 'Создана'}</span>
                 </span>
               </div>
 
               {/* Action Buttons Bar */}
-              <div className="mt-5 w-full flex gap-2">
+              <div className="mt-5 w-full flex flex-wrap gap-2">
                 {isAdmin && <button
                   onClick={() => setIsAddingMember((prev) => !prev)}
-                  className="flex-1 py-2.5 bg-[#FF7A00] hover:bg-[#E66E00] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
+                  className="flex-1 py-2.5 bg-brand-500 hover:bg-[#E66E00] text-[#281705] font-semibold text-sm rounded-xl transition-all flex items-center justify-center gap-1.5"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>Добавить</span>
@@ -574,17 +574,17 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                 {isAdmin && (
                   <button
                     onClick={() => setIsEditingSettings(true)}
-                    className="px-3.5 py-2.5 bg-[#252533] hover:bg-[#303042] text-zinc-200 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 border border-[#343447]"
+                    className="px-3.5 py-2.5 bg-hover hover:bg-hover text-ink font-semibold text-sm rounded-xl transition-all flex items-center gap-1.5 border border-line"
                     title="Настройки группы"
                   >
-                    <Settings className="w-4 h-4 text-[#FF7A00]" />
+                    <Settings className="w-4 h-4 text-accent" />
                     <span>Настройки</span>
                   </button>
                 )}
 
                 {!(isChannel && isOwner) && <button
                   onClick={handleLeaveGroup}
-                  className="px-3.5 py-2.5 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
+                  className="px-3.5 py-2.5 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-700 dark:text-rose-400 font-semibold text-sm rounded-xl transition-all flex items-center gap-1.5"
                   title={isChannel ? 'Покинуть канал' : 'Покинуть группу'}
                 >
                   <LogOut className="w-4 h-4" />
@@ -600,21 +600,21 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
-                  className="bg-[#1A1A24] p-4 space-y-2 overflow-hidden border-b border-[#2B2B38]"
+                  className="bg-field p-4 space-y-2 overflow-hidden border-b border-line"
                 >
-                  <h4 className="text-xs font-bold text-zinc-200">Добавить участника по никнейму:</h4>
+                  <h4 className="text-sm font-semibold text-ink">Добавить участника по никнейму:</h4>
                   <form onSubmit={handleAddMember} className="flex gap-2">
                     <input
                       type="text"
                       value={addUsernameQuery}
                       onChange={(e) => setAddUsernameQuery(e.target.value)}
                       placeholder="Введите @username..."
-                      className="flex-1 px-3 py-2 bg-[#121218] border border-[#2D2D3B] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#FF7A00]"
+                      className="flex-1 px-3 py-2 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                     />
                     <button
                       type="submit"
                       disabled={addMemberLoading || !addUsernameQuery.trim()}
-                      className="px-4 py-2 bg-[#FF7A00] hover:bg-[#E66E00] disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-colors"
+                      className="px-4 py-2 bg-brand-500 hover:bg-[#E66E00] disabled:opacity-50 text-[#281705] font-semibold text-sm rounded-xl transition-colors"
                     >
                       {addMemberLoading ? '...' : 'Добавить'}
                     </button>
@@ -622,8 +622,8 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
                   {addMemberMsg && (
                     <p
-                      className={`text-xs font-semibold ${
-                        addMemberMsg.isError ? 'text-rose-400' : 'text-emerald-400'
+                      className={`text-sm font-semibold ${
+                        addMemberMsg.isError ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
                       }`}
                     >
                       {addMemberMsg.text}
@@ -634,37 +634,37 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
             </AnimatePresence>
 
             {/* GROUP DETAILS: DESCRIPTION & INVITE LINK */}
-            <div className="p-4 sm:p-5 space-y-3.5 bg-[#14141A]/50">
+            <div className="p-4 sm:p-5 space-y-3.5 bg-field">
               {/* Description */}
-              <div className="p-3.5 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#FF7A00]">
+              <div className="p-3.5 rounded-2xl bg-field border border-line space-y-1">
+                <span className="text-[13px] font-semibold uppercase tracking-wider text-accent">
                   Описание
                 </span>
-                <p className="text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                <p className="text-sm text-ink whitespace-pre-wrap leading-relaxed">
                   {chat.description && chat.description.trim() ? (
                     chat.description
                   ) : (
-                    <span className="text-zinc-500 italic">Описание группы отсутствует.</span>
+                    <span className="text-secondary italic">Описание группы отсутствует.</span>
                   )}
                 </p>
               </div>
 
               {/* Telegram-style Invite link */}
-              <div className="p-3.5 rounded-2xl bg-[#1C1C24] border border-[#2B2B38] space-y-2">
+              <div className="p-3.5 rounded-2xl bg-field border border-line space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                  <span className="text-[13px] font-semibold uppercase tracking-wider text-secondary">
                     Ссылка-приглашение
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={handleCopyInviteLink}
                       disabled={!inviteLink}
-                      className="px-2.5 py-1 rounded-lg bg-[#FF7A00]/15 hover:bg-[#FF7A00]/25 text-[#FF8A1C] text-[11px] font-bold flex items-center gap-1 transition-colors border border-[#FF7A00]/30"
+                      className="px-2.5 py-1 rounded-lg bg-[#FF7A00]/15 hover:bg-[#FF7A00]/25 text-accent text-[13px] font-semibold flex items-center gap-1 transition-colors border border-[#FF7A00]/30"
                     >
                       {copiedLink ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          <span className="text-emerald-400">Скопировано!</span>
+                          <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                          <span className="text-emerald-700 dark:text-emerald-400">Скопировано!</span>
                         </>
                       ) : (
                         <>
@@ -677,7 +677,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                     <button
                       onClick={handleShareInviteLink}
                       disabled={!inviteLink}
-                      className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+                      className="p-1 rounded-lg text-secondary hover:text-ink hover:bg-hover transition-colors"
                       title="Поделиться"
                     >
                       <Share2 className="w-3.5 h-3.5" />
@@ -685,46 +685,46 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   </div>
                 </div>
 
-                <div className="text-xs font-mono text-zinc-300 truncate bg-[#121218] px-3 py-2 rounded-xl border border-zinc-800">
+                <div className="text-sm font-mono text-ink truncate bg-field px-3 py-2 rounded-xl border border-line">
                   {inviteLink || 'Ссылка доступна администраторам'}
                 </div>
                 {isAdmin && (
                   <div className="flex flex-wrap gap-2">
-                    <button disabled={inviteBusy} onClick={() => void loadInvite()} className="px-3 py-2 rounded-lg bg-[#FF7A00] text-white text-xs font-semibold">Получить ссылку</button>
-                    {inviteToken && <button disabled={inviteBusy} onClick={() => void loadInvite(true)} className="px-3 py-2 rounded-lg border border-orange-500/40 text-orange-400 text-xs font-semibold">Заменить ссылку</button>}
+                    <button disabled={inviteBusy} onClick={() => void loadInvite()} className="px-3 py-2 rounded-lg bg-brand-500 text-[#281705] text-sm font-semibold">Получить ссылку</button>
+                    {inviteToken && <button disabled={inviteBusy} onClick={() => void loadInvite(true)} className="px-3 py-2 rounded-lg border border-orange-500/40 text-accent text-sm font-semibold">Заменить ссылку</button>}
                   </div>
                 )}
-                {inviteError && <p role="alert" className="text-xs text-rose-400">{inviteError}</p>}
-                <p className="text-[11px] text-zinc-500">По действующей ссылке можно {isChannel ? 'подписаться на канал' : 'вступить в группу'}. Замена ссылки аннулирует предыдущую.</p>
+                {inviteError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{inviteError}</p>}
+                <p className="text-[13px] text-secondary">По действующей ссылке можно {isChannel ? 'подписаться на канал' : 'вступить в группу'}. Замена ссылки аннулирует предыдущую.</p>
               </div>
             </div>
 
             {/* MEMBERS LIST */}
             <div className="p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                <h4 className="text-sm font-semibold uppercase tracking-wider text-secondary">
                   {isChannel ? 'Подписчики' : 'Участники'} ({visibleMembers.length})
                 </h4>
               </div>
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-secondary absolute left-3 top-2.5 pointer-events-none" />
                 <input
                   type="text"
                   value={searchMemberQuery}
                   onChange={(e) => setSearchMemberQuery(e.target.value)}
                   placeholder="Поиск по участникам..."
-                  className="w-full pl-8 pr-3.5 py-1.5 bg-[#1C1C24] border border-[#2B2B38] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#FF7A00] transition-colors"
+                  className="w-full pl-8 pr-3.5 py-1.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00] transition-colors"
                 />
               </div>
 
               {isLoadingMembers ? (
-                <div className="py-6 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
+                <div className="py-6 text-center text-sm text-secondary flex items-center justify-center gap-2">
                   <span className="w-4 h-4 border-2 border-[#FF7A00] border-t-transparent rounded-full animate-spin" />
                   <span>Загрузка участников...</span>
                 </div>
               ) : filteredMembers.length === 0 ? (
-                <div className="py-6 text-center text-xs text-zinc-500">Участники не найдены</div>
+                <div className="py-6 text-center text-sm text-secondary">Участники не найдены</div>
               ) : (
                 <div className="space-y-1 divide-y divide-zinc-800/40">
                   {filteredMembers.map((m) => {
@@ -738,7 +738,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                     return (
                       <div
                         key={m.id}
-                        className="pt-2 flex items-center justify-between gap-3 p-2 rounded-xl hover:bg-[#20202B] transition-colors group"
+                        className="pt-2 flex items-center justify-between gap-3 p-2 rounded-xl hover:bg-hover transition-colors group"
                       >
                         {/* Member avatar & names (Clickable for profile view) */}
                         <div
@@ -756,7 +756,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-xs text-zinc-100 group-hover:text-[#FFA033] transition-colors truncate">
+                              <span className="font-semibold text-sm text-ink group-hover:text-accent transition-colors truncate">
                                 {m.profile.display_name}
                               </span>
                               <UserBadges
@@ -767,20 +767,20 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                                 isHidden={m.profile.is_hidden}
                               />
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                            <div className="flex items-center gap-2 text-[13px] text-secondary">
                               <span>@{m.profile.username}</span>
                               {m.profile.is_hidden && isMe && (
-                                <span className="text-[10px] text-purple-400 bg-purple-500/20 px-1.5 py-0.5 rounded font-medium">
+                                <span className="text-[13px] text-purple-700 dark:text-purple-400 bg-purple-500/20 px-1.5 py-0.5 rounded font-medium">
                                   👻 Вы (невидимка)
                                 </span>
                               )}
                               {isMemberOwner ? (
-                                <span className="text-amber-400 font-semibold flex items-center gap-0.5 text-[10px]">
+                                <span className="text-accent font-semibold flex items-center gap-0.5 text-[13px]">
                                   <Crown className="w-3 h-3 fill-amber-400" />
                                   <span>Владелец</span>
                                 </span>
                               ) : isMemberAdmin ? (
-                                <span className="text-sky-400 font-semibold flex items-center gap-0.5 text-[10px]">
+                                <span className="text-sky-700 dark:text-sky-400 font-semibold flex items-center gap-0.5 text-[13px]">
                                   <Shield className="w-3 h-3" />
                                   <span>Админ</span>
                                 </span>
@@ -795,10 +795,10 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                           {isOwner && !isMemberOwner && !isMe && (
                             <button
                               onClick={() => handleToggleAdmin(m)}
-                              className={`p-1.5 rounded-lg text-xs transition-colors ${
+                              className={`p-1.5 rounded-lg text-sm transition-colors ${
                                 isMemberAdmin
-                                  ? 'text-amber-400 hover:bg-amber-500/10'
-                                  : 'text-zinc-500 hover:text-sky-400 hover:bg-sky-500/10'
+                                  ? 'text-accent hover:bg-amber-500/10'
+                                  : 'text-secondary hover:text-sky-700 dark:text-sky-400 hover:bg-sky-500/10'
                               }`}
                               title={
                                 isMemberAdmin
@@ -820,7 +820,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                               onClick={() =>
                                 handleRemoveMember(m.profile.id, m.profile.display_name)
                               }
-                              className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                              className="p-1.5 rounded-lg text-secondary hover:text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
                               title="Удалить из группы"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -837,16 +837,16 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
               {isViewerGod && ghostMembers.length > 0 && (
                 <div className="mt-4 pt-4 border-t border-purple-500/30 bg-purple-950/20 rounded-2xl p-3.5 border border-purple-500/20">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-purple-300 flex items-center gap-1.5">
+                    <span className="text-sm font-semibold text-purple-700 dark:text-purple-400 flex items-center gap-1.5">
                       <span>👻</span>
                       <span>Скрытые участники ({ghostMembers.length})</span>
                     </span>
-                    <span className="text-[10px] text-purple-300 bg-purple-500/25 px-2 py-0.5 rounded-full font-mono font-bold">
+                    <span className="text-[13px] text-purple-700 dark:text-purple-400 bg-purple-500/25 px-2 py-0.5 rounded-full font-mono font-semibold">
                       Видите только вы (Бог)
                     </span>
                   </div>
-                  <p className="text-[11px] text-zinc-400 mb-2.5 leading-relaxed">
-                    Эти участники включили Режим невидимки (Ghost Mode). Обычные участники и владелец группы их <strong className="text-purple-300">НЕ видят</strong> в списке и не могут найти через поиск.
+                  <p className="text-[13px] text-secondary mb-2.5 leading-relaxed">
+                    Эти участники включили Режим невидимки (Ghost Mode). Обычные участники и владелец группы их <strong className="text-purple-700 dark:text-purple-400">НЕ видят</strong> в списке и не могут найти через поиск.
                   </p>
                   <div className="space-y-1 divide-y divide-purple-500/20">
                     {filteredGhosts.map((m) => {
@@ -870,7 +870,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-xs text-purple-200 group-hover:text-purple-100 transition-colors truncate">
+                                <span className="font-semibold text-sm text-purple-700 dark:text-purple-400 group-hover:text-purple-100 transition-colors truncate">
                                   {m.profile.display_name}
                                 </span>
                                 <UserBadges
@@ -881,15 +881,15 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                                   isHidden={true}
                                 />
                               </div>
-                              <div className="flex items-center gap-2 text-[11px] text-purple-400/80">
+                              <div className="flex items-center gap-2 text-[13px] text-purple-400/80">
                                 <span>@{m.profile.username}</span>
-                                <span className="text-[10px] text-purple-300 font-semibold">• Скрыт от группы</span>
+                                <span className="text-[13px] text-purple-700 dark:text-purple-400 font-semibold">• Скрыт от группы</span>
                               </div>
                             </div>
                           </div>
                           <button
                             onClick={() => handleRemoveMember(m.profile.id, m.profile.display_name)}
-                            className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                            className="p-1.5 rounded-lg text-secondary hover:text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
                             title="Исключить из группы"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -909,10 +909,10 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
           <form onSubmit={handleSaveSettings} className="flex-1 overflow-y-auto p-5 space-y-5">
             {settingsMsg && (
               <div
-                className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+                className={`p-3 rounded-xl text-sm font-semibold flex items-center gap-2 ${
                   settingsMsg.isError
-                    ? 'bg-rose-500/15 border border-rose-500/30 text-rose-400'
-                    : 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400'
+                    ? 'bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-400'
+                    : 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
                 }`}
               >
                 {settingsMsg.isError ? (
@@ -925,10 +925,10 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
             )}
 
             {/* Avatar URL & Live Preview */}
-            <div className="flex items-center gap-4 p-4 rounded-2xl bg-[#1C1C24] border border-[#2B2B38]">
+            <div className="flex items-center gap-4 p-4 rounded-2xl bg-field border border-line">
               <Avatar name={editTitle || 'Группа'} src={editAvatarUrl} size="xl" />
               <div className="flex-1 min-w-0 space-y-1">
-                <label className="block text-xs font-bold text-zinc-200">
+                <label className="block text-sm font-semibold text-ink">
                   Аватар группы (URL):
                 </label>
                 <input
@@ -936,9 +936,9 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   value={editAvatarUrl}
                   onChange={(e) => setEditAvatarUrl(e.target.value)}
                   placeholder="https://example.com/group-cover.png"
-                  className="w-full px-3 py-2 bg-[#121217] border border-[#2D2D3B] rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                  className="w-full px-3 py-2 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
                 />
-                <span className="text-[10px] text-zinc-500 block">
+                <span className="text-[13px] text-secondary block">
                   Вставьте прямую ссылку на фото или оставьте пустым
                 </span>
               </div>
@@ -946,22 +946,22 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
             {/* Group Title */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-200">{isChannel ? 'Название канала' : 'Название группы'}</label>
+              <label className="block text-sm font-semibold text-ink">{isChannel ? 'Название канала' : 'Название группы'}</label>
               <input
                 type="text"
                 required
                 value={editTitle}
                 onChange={(e) => setEditTitle(e.target.value)}
                 placeholder="Введите название группы..."
-                className="w-full px-3.5 py-2.5 bg-[#1C1C24] border border-[#2D2D3B] rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                className="w-full px-3.5 py-2.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
               />
             </div>
 
             {/* Description */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-zinc-200">{isChannel ? 'Описание канала' : 'Описание группы'}</label>
-                <span className="text-[10px] text-zinc-500">{editDescription.length} / 255</span>
+                <label className="block text-sm font-semibold text-ink">{isChannel ? 'Описание канала' : 'Описание группы'}</label>
+                <span className="text-[13px] text-secondary">{editDescription.length} / 255</span>
               </div>
               <textarea
                 rows={3}
@@ -969,30 +969,30 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                 value={editDescription}
                 onChange={(e) => setEditDescription(e.target.value)}
                 placeholder="Добавьте правила, описание или полезные ссылки..."
-                className="w-full px-3.5 py-2.5 bg-[#1C1C24] border border-[#2D2D3B] rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-[#FF7A00]"
+                className="w-full px-3.5 py-2.5 bg-field border border-line rounded-xl text-sm text-ink placeholder-secondary focus:outline-none focus:border-[#FF7A00]"
               />
             </div>
 
             {/* Group Type (Public vs Private) */}
             {!isChannel && <div className="space-y-2">
-              <label className="block text-xs font-bold text-zinc-200">Тип группы:</label>
+              <label className="block text-sm font-semibold text-ink">Тип группы:</label>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setEditIsPrivate(false)}
                   className={`p-3 rounded-2xl border text-left transition-all ${
                     !editIsPrivate
-                      ? 'bg-[#FF7A00]/15 border-[#FF7A00] text-white shadow-sm'
-                      : 'bg-[#1C1C24] border-[#2D2D3B] text-zinc-400 hover:border-zinc-700'
+                      ? 'bg-[#FF7A00]/15 border-[#FF7A00] text-ink shadow-sm'
+                      : 'bg-field border-line text-secondary hover:border-line'
                   }`}
                 >
                   <div className="flex items-center gap-2 mb-1">
                     <Globe
-                      className={`w-4 h-4 ${!editIsPrivate ? 'text-[#FF7A00]' : 'text-zinc-400'}`}
+                      className={`w-4 h-4 ${!editIsPrivate ? 'text-accent' : 'text-secondary'}`}
                     />
-                    <span className="font-bold text-xs">Публичная</span>
+                    <span className="font-semibold text-sm">Публичная</span>
                   </div>
-                  <p className="text-[10px] text-zinc-400">
+                  <p className="text-[13px] text-secondary">
                     Любой может вступить по ссылке или найти в поиске
                   </p>
                 </button>
@@ -1002,17 +1002,17 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   onClick={() => setEditIsPrivate(true)}
                   className={`p-3 rounded-2xl border text-left transition-all ${
                     editIsPrivate
-                      ? 'bg-[#FF7A00]/15 border-[#FF7A00] text-white shadow-sm'
-                      : 'bg-[#1C1C24] border-[#2D2D3B] text-zinc-400 hover:border-zinc-700'
+                      ? 'bg-[#FF7A00]/15 border-[#FF7A00] text-ink shadow-sm'
+                      : 'bg-field border-line text-secondary hover:border-line'
                   }`}
                 >
                   <div className="flex items-center gap-2 mb-1">
                     <Lock
-                      className={`w-4 h-4 ${editIsPrivate ? 'text-[#FF7A00]' : 'text-zinc-400'}`}
+                      className={`w-4 h-4 ${editIsPrivate ? 'text-accent' : 'text-secondary'}`}
                     />
-                    <span className="font-bold text-xs">Частная</span>
+                    <span className="font-semibold text-sm">Частная</span>
                   </div>
-                  <p className="text-[10px] text-zinc-400">
+                  <p className="text-[13px] text-secondary">
                     Вход только по приглашению администратора
                   </p>
                 </button>
@@ -1024,7 +1024,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
               <button
                 type="submit"
                 disabled={isSavingSettings || !editTitle.trim()}
-                className="w-full py-3 bg-[#FF7A00] hover:bg-[#E66E00] disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-colors shadow-md shadow-[#FF7A00]/25 flex items-center justify-center gap-2"
+                className="w-full py-3 bg-brand-500 hover:bg-[#E66E00] disabled:opacity-50 text-[#281705] font-semibold text-sm rounded-xl transition-colors flex items-center justify-center gap-2"
               >
                 {isSavingSettings ? (
                   <>
@@ -1043,20 +1043,20 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
             {/* Danger Zone: Delete Group Permanently (Owner only) */}
             {isOwner && (
               <div className="pt-4 border-t border-rose-500/20 space-y-2">
-                <span className="text-[11px] font-bold text-rose-400 uppercase tracking-wider">
+                <span className="text-[13px] font-semibold text-rose-700 dark:text-rose-400 uppercase tracking-wider">
                   Опасная зона
                 </span>
                 <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between">
                   <div>
-                    <span className="font-bold text-xs text-rose-200 block">{isChannel ? 'Удалить канал' : 'Удалить группу'}</span>
-                    <span className="text-[10px] text-rose-300/80">
+                    <span className="font-semibold text-sm text-rose-700 dark:text-rose-400 block">{isChannel ? 'Удалить канал' : 'Удалить группу'}</span>
+                    <span className="text-[13px] text-rose-300/80">
                       Удалить чат, всех участников и историю навсегда
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={handleDeleteGroup}
-                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl transition-colors"
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-ink font-semibold text-sm rounded-xl transition-colors"
                   >
                     Удалить
                   </button>

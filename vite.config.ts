@@ -30,11 +30,10 @@ export default defineConfig({
         scope: 'https://stasochec.github.io/VozMess/',
         name: 'Vozduxan Web',
         short_name: 'Vozduxan',
-        description: 'Скоростной веб-мессенджер нового поколения',
+        description: 'Личные чаты, группы и каналы Vozduxan',
         theme_color: '#FF7A00',
-        background_color: '#0F0F12',
+        background_color: '#1c1d21',
         display: 'standalone',
-        orientation: 'portrait',
         icons: [
           {
             src: 'pwa-192x192.png',
@@ -57,7 +56,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
       },
     }),
   ],
