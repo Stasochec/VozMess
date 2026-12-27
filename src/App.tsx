@@ -21,7 +21,7 @@ import { Profile, Chat } from '@/types';
 
 function MessengerScreen() {
   const { init: initAuth, user, isInitialLoading } = useAuthStore();
-  const { fetchChats, subscribeToRealtime, unsubscribeFromRealtime, activeChatId, setActiveChatId } =
+  const { fetchChats, startSession, stopSession, activeChatId, setActiveChatId, accountId } =
     useChatStore();
   const { theme } = useThemeStore();
   const { initPresence, cleanupPresence } = usePresenceStore();
@@ -55,21 +55,31 @@ function MessengerScreen() {
   // When user is authenticated, load chats and subscribe to realtime stream
   useEffect(() => {
     if (user && isSupabaseConfigured()) {
-      fetchChats();
-      subscribeToRealtime();
+      startSession(user.id);
       initPresence(user.id);
     }
 
     return () => {
-      unsubscribeFromRealtime();
+      stopSession();
       cleanupPresence();
     };
-  }, [user]);
+  }, [user?.id]);
+
+  useEffect(() => {
+    setIsGodPanelOpen(false);
+    setIsProfileOpen(false);
+    setIsSettingsOpen(false);
+    setIsNewChatOpen(false);
+    setSelectedUserProfile(null);
+    setSelectedGroupChat(null);
+  }, [user?.id]);
 
   // Support Telegram-style group invite links (#group=<chat_id>)
   useEffect(() => {
     if (!user || !isSupabaseConfigured()) return;
 
+    const currentUserId = user.id;
+    let cancelled = false;
     const handleHashChange = async () => {
       const hash = window.location.hash;
       if (hash.includes('group=')) {
@@ -86,8 +96,9 @@ function MessengerScreen() {
               return;
             }
 
+            if (cancelled || useAuthStore.getState().user?.id !== currentUserId) return;
             await fetchChats();
-            setActiveChatId(targetGroupId);
+            if (!cancelled && useAuthStore.getState().user?.id === currentUserId) setActiveChatId(targetGroupId);
           } catch (err) {
             console.error('Error handling group invite link:', err);
           }
@@ -97,8 +108,8 @@ function MessengerScreen() {
 
     handleHashChange();
     window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [user]);
+    return () => { cancelled = true; window.removeEventListener('hashchange', handleHashChange); };
+  }, [user?.id]);
 
   // 1. STRICT CONFIGURATION CHECK
   // If Supabase credentials are missing or invalid, block access and show config screen
@@ -124,6 +135,10 @@ function MessengerScreen() {
   // 3. STRICT AUTH GATE: NO ACCESS WITHOUT VALID LOGGED IN SESSION
   if (!user) {
     return <AuthScreen />;
+  }
+
+  if (accountId !== user.id) {
+    return <div className="h-[100dvh] flex items-center justify-center bg-[#0F0F12] text-zinc-400">Подключение…</div>;
   }
 
   // 4. MAIN MESSENGER INTERFACE
@@ -157,6 +172,7 @@ function MessengerScreen() {
           }`}
         >
           <ChatArea
+            key={user.id + ":" + (activeChatId || "empty")}
             onBack={() => setActiveChatId(null)}
             onOpenUserProfile={(user) => setSelectedUserProfile(user)}
             onOpenGroupProfile={(chat) => setSelectedGroupChat(chat)}

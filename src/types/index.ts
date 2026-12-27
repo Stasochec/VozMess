@@ -38,6 +38,7 @@ export interface Message {
   expires_at: string;
   is_read: boolean;
   edited_at?: string | null;
+  delivery_status?: 'queued' | 'sending' | 'failed';
   reply_to_id?: string | null;
   reactions?: { emoji: string; count: number; reacted_by_me: boolean }[];
   reply_to?: {

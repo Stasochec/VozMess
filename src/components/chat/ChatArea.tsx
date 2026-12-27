@@ -36,6 +36,8 @@ import { formatLastSeen } from '@/lib/dateUtils';
 import { CHAT_MEDIA_BUCKET, buildMediaPath } from '@/lib/storage';
 import { AnimatePresence } from 'framer-motion';
 
+const typingChannelRemovals = new Map<string, Promise<unknown>>();
+
 interface ChatAreaProps {
   onBack: () => void;
   onOpenUserProfile?: (user: Profile) => void;
@@ -57,8 +59,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     deleteMessages,
     setPinnedMessage: setPinnedMessageDb,
     toggleReaction,
-    loadReactions,
-    loadReadState,
+    retryMessage,
+    setDraft,
+    drafts,
+    error: chatError,
+    clearError,
+    connection,
     othersReadAt,
     isLoadingMessages,
   } = useChatStore();
@@ -66,7 +72,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const { sendOnEnter, sendSoundEnabled } = useSettingsStore();
   const { isUserOnline } = usePresenceStore();
 
-  const [inputContent, setInputContent] = useState('');
+  const [editContent, setEditContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -103,18 +109,37 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   // Message Action States (Reply, Edit, Pin)
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
+  const inputContent = editingMessage ? editContent : drafts[activeChatId || ''] || '';
   const [replyingMessage, setReplyingMessage] = useState<Message | null>(null);
   const [pinnedMessage, setPinnedMessage] = useState<Message | null>(null);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messageListRef = useRef<HTMLDivElement>(null);
+  const atBottomRef = useRef(true);
+  const lastReadRef = useRef<string | null>(null);
+  const readInProgressRef = useRef(false);
+  const uploadingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const attachmentRequest = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
   const lastTypingSentRef = useRef(0);
 
   const activeChat = chats.find((c) => c.id === activeChatId);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; attachmentRequest.current++; };
+  }, []);
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+
+  const updateInput = (content: string) => {
+    if (editingMessage) setEditContent(content);
+    else if (activeChatId) setDraft(activeChatId, content);
+  };
 
   // Exit selection mode when active chat changes
   useEffect(() => {
@@ -169,150 +194,97 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     fetchMemberCount();
   }, [activeChat?.id, user?.id, profile?.username]);
 
-  // 1. REALTIME SUBSCRIPTION PER ACTIVE CHAT WITH CLEANUP
+  // The topic is shared by all participants. Wait for a previous instance to leave
+  // before rejoining the same topic after a fast chat switch.
   useEffect(() => {
-    if (channelRef.current) {
-      supabase.removeChannel(channelRef.current);
-      channelRef.current = null;
-    }
-
     if (!activeChatId || !isSupabaseConfigured()) return;
+    const topic = `chat_typing_${activeChatId}`;
+    let cancelled = false;
+    let channel: RealtimeChannel | null = null;
 
-    const channelName = `chat_messages_${activeChatId}_${Date.now()}`;
-    const channel = supabase
-      .channel(channelName)
-      .on('broadcast', { event: 'typing' }, ({ payload }) => {
-        if (!payload || payload.user_id === user?.id) return;
-        if (payload.chat_id !== activeChatId) return;
-
-        setTypingUsers((prev) => ({ ...prev, [payload.user_id]: payload.display_name }));
+    const join = async () => {
+      await typingChannelRemovals.get(topic);
+      if (cancelled) return;
+      channel = supabase.channel(topic, { config: { private: true } });
+      channel.on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (cancelled || !payload || payload.user_id === user?.id || payload.chat_id !== activeChatId ||
+          typeof payload.user_id !== 'string' || typeof payload.display_name !== 'string') return;
+        setTypingUsers(prev => ({ ...prev, [payload.user_id]: payload.display_name }));
         clearTimeout(typingTimersRef.current[payload.user_id]);
         typingTimersRef.current[payload.user_id] = setTimeout(() => {
-          setTypingUsers((prev) => {
+          setTypingUsers(prev => {
             const next = { ...prev };
             delete next[payload.user_id];
             return next;
           });
         }, 4000);
-      })
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'chat_members',
-          filter: `chat_id=eq.${activeChatId}`,
-        },
-        () => {
-          useChatStore.getState().loadReadState(activeChatId);
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'message_reactions' },
-        () => {
-          useChatStore.getState().loadReactions(activeChatId);
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `chat_id=eq.${activeChatId}`,
-        },
-        async (payload) => {
-          const newMsg = payload.new as Message;
-          if (newMsg.chat_id !== activeChatId) return;
-
-          // Fetch sender profile info
-          const { data: senderProfile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', newMsg.sender_id)
-            .maybeSingle();
-
-          const populatedMsg: Message = {
-            ...newMsg,
-            sender: senderProfile || undefined,
-          };
-
-          useChatStore.getState().addRealtimeMessage(populatedMsg);
-
-          // Incoming sound and desktop notification for other senders
-          if (newMsg.sender_id !== user?.id) {
-            const settings = useSettingsStore.getState();
-            if (settings.soundEnabled) {
-              soundEffects.playIncoming();
-            }
-            if (
-              settings.desktopNotifications &&
-              document.hidden &&
-              'Notification' in window &&
-              Notification.permission === 'granted'
-            ) {
-              try {
-                new Notification(senderProfile?.display_name || 'Vozduxan', {
-                  body: newMsg.content || 'Новое вложение',
-                  icon: senderProfile?.avatar_url || undefined,
-                });
-              } catch {
-                // Ignore notification error
-              }
-            }
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'DELETE',
-          schema: 'public',
-          table: 'messages',
-          filter: `chat_id=eq.${activeChatId}`,
-        },
-        (payload) => {
-          useChatStore.getState().removeRealtimeMessage(payload.old.id);
-        }
-      )
-      .subscribe();
-
-    channelRef.current = channel;
+      });
+      channel.subscribe(status => {
+        if (!cancelled) channelRef.current = status === 'SUBSCRIBED' ? channel : null;
+      });
+    };
+    void join().catch(error => console.warn('Could not subscribe to typing events:', error));
 
     return () => {
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
+      cancelled = true;
+      if (channel) {
+        const removal = supabase.removeChannel(channel).catch(error => console.warn('Typing channel cleanup failed:', error));
+        typingChannelRemovals.set(topic, removal);
+        void removal.finally(() => {
+          if (typingChannelRemovals.get(topic) === removal) typingChannelRemovals.delete(topic);
+        });
       }
+      channelRef.current = null;
+      Object.values(typingTimersRef.current).forEach(clearTimeout);
+      typingTimersRef.current = {};
     };
-  }, [activeChatId]);
+  }, [activeChatId, user?.id]);
 
-  // Smooth scroll to bottom on new messages
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  // Mark chat as read whenever it is opened or a new message arrives
-  useEffect(() => {
-    if (activeChatId) {
-      useChatStore.getState().markChatRead(activeChatId);
+  const markVisibleRead = async () => {
+    if (!activeChatId || !atBottomRef.current || isLoadingMessages || readInProgressRef.current ||
+      document.visibilityState !== 'visible' || !document.hasFocus()) return;
+    const latest = [...useChatStore.getState().messages].reverse().find(m =>
+      !m.delivery_status && m.sender_id !== user?.id && !m.is_system);
+    if (!latest || latest.id === lastReadRef.current) return;
+    readInProgressRef.current = true;
+    try {
+      if (await useChatStore.getState().markChatRead(activeChatId, latest.id)) lastReadRef.current = latest.id;
+    } finally {
+      readInProgressRef.current = false;
+      if (mountedRef.current && useChatStore.getState().activeChatId === activeChatId &&
+        lastReadRef.current === latest.id) {
+        const next = [...useChatStore.getState().messages].reverse().find(m =>
+          !m.delivery_status && m.sender_id !== user?.id && !m.is_system);
+        if (next && next.id !== latest.id) void markVisibleRead();
+      }
     }
-  }, [activeChatId, messages.length]);
+  };
 
-  // Load reactions when the chat or its message set changes
+  const latestMessage = messages[messages.length - 1];
+  const latestIncoming = [...messages].reverse().find(m => !m.delivery_status && m.sender_id !== user?.id && !m.is_system);
   useEffect(() => {
-    if (activeChatId && messages.length > 0) {
-      loadReactions(activeChatId);
-    }
-  }, [activeChatId, messages.length]);
+    if (atBottomRef.current) messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
+    void markVisibleRead();
+  }, [latestMessage?.id, latestIncoming?.id, isLoadingMessages, connection]);
 
-  // Track when other members last read this chat (drives the double checkmark)
   useEffect(() => {
-    if (activeChatId) {
-      loadReadState(activeChatId);
-    }
-  }, [activeChatId, messages.length]);
+    const read = () => { void markVisibleRead(); };
+    window.addEventListener('focus', read);
+    document.addEventListener('visibilitychange', read);
+    const timer = setInterval(read, 15000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', read);
+      document.removeEventListener('visibilitychange', read);
+    };
+  }, [activeChatId, isLoadingMessages, user?.id]);
+
+  const handleMessageScroll = () => {
+    const list = messageListRef.current;
+    if (!list) return;
+    atBottomRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    if (atBottomRef.current) void markVisibleRead();
+  };
 
   // Load the pinned message from the chat record
   useEffect(() => {
@@ -326,15 +298,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   // Process and compress chosen file (from input, paste, or drag & drop)
   const processSelectedFile = async (file: File) => {
+    if (uploadingRef.current) return;
+    const request = ++attachmentRequest.current;
     setUploadErrorMsg(null);
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setCompressionInfo(null);
 
     if (file.type.startsWith('image/')) {
       setIsCompressing(true);
       try {
         const res: CompressResult = await compressImage(file, 1280, 0.8);
+        if (!mountedRef.current || request !== attachmentRequest.current) {
+          URL.revokeObjectURL(res.previewUrl);
+          return;
+        }
         setSelectedFile(res.file);
         setPreviewUrl(res.previewUrl);
         setCompressionInfo({
@@ -342,10 +321,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           compressedKb: Math.round(res.compressedSize / 1024),
           reduction: res.reductionPercentage,
         });
+      } catch {
+        if (mountedRef.current && request === attachmentRequest.current) setUploadErrorMsg("Не удалось обработать изображение.");
       } finally {
-        setIsCompressing(false);
+        if (request === attachmentRequest.current) setIsCompressing(false);
       }
     } else {
+      setIsCompressing(false);
       setSelectedFile(file);
       setPreviewUrl(URL.createObjectURL(file));
       setCompressionInfo(null);
@@ -360,6 +342,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
 
   const handleClearAttachment = () => {
+    attachmentRequest.current++;
+    setIsCompressing(false);
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
     }
@@ -409,7 +393,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   // Textarea auto-resize
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInputContent(e.target.value);
+    updateInput(e.target.value);
     e.target.style.height = 'auto';
     e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
 
@@ -442,7 +426,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const handleStartEdit = (msg: Message) => {
     setEditingMessage(msg);
     setReplyingMessage(null);
-    setInputContent(msg.content || '');
+    setEditContent(msg.content || '');
     textareaRef.current?.focus();
   };
 
@@ -516,97 +500,76 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
     if (window.confirm(confirmText)) {
       const idsToDelete = deletableMsgs.map((m) => m.id);
-      await deleteMessages(idsToDelete);
-      handleExitSelectMode();
+      if (await deleteMessages(idsToDelete)) handleExitSelectMode();
     }
   };
 
   const handleSend = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if ((!inputContent.trim() && !selectedFile) || !activeChat) return;
-
-    // 1. IF IN EDIT MODE -> UPDATE EXISTING MESSAGE
-    if (editingMessage) {
-      const updatedText = inputContent.trim();
-      if (updatedText) {
-        await editMessage(editingMessage.id, updatedText);
+    e?.preventDefault();
+    if ((!inputContent.trim() && !selectedFile) || !activeChat || !user ||
+      uploadingRef.current || isCompressing) return;
+    const chatId = activeChat.id;
+    const content = inputContent.trim();
+    const draft = useChatStore.getState().drafts[chatId];
+    uploadingRef.current = true;
+    setIsUploading(true);
+    setUploadErrorMsg(null);
+    try {
+      if (editingMessage) {
+        if (!content || !await editMessage(editingMessage.id, content)) return;
+        if (mountedRef.current) {
+          setEditingMessage(null);
+          setEditContent('');
+        }
+        return;
       }
-      setEditingMessage(null);
-      setInputContent('');
-      if (textareaRef.current) textareaRef.current.style.height = 'auto';
-      return;
-    }
-
-    // 2. NORMAL MESSAGE OR REPLY SENDING
-    let mediaUrl: string | undefined = undefined;
-    let mediaType: string | undefined = undefined;
-
-    if (selectedFile && user && isSupabaseConfigured()) {
-      setIsUploading(true);
-      setUploadErrorMsg(null);
-
-      try {
-        const fileExt = selectedFile.name.split('.').pop() || 'webp';
-        const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-        const filePath = buildMediaPath(activeChat.id, user.id, fileName);
-
-        const { error: uploadError } = await supabase.storage
-          .from(CHAT_MEDIA_BUCKET)
-          .upload(filePath, selectedFile, {
-            contentType: selectedFile.type,
-            upsert: false,
-          });
-
-        if (uploadError) {
-          console.error('Storage upload error:', uploadError.message);
-          setUploadErrorMsg(
-            `Ошибка отправки фото: ${uploadError.message}. Убедитесь, что в Supabase создан бакет 'chat-media'.`
-          );
-          setIsUploading(false);
+      let mediaUrl: string | undefined;
+      let mediaType: string | undefined;
+      if (selectedFile) {
+        if (!navigator.onLine) {
+          setUploadErrorMsg('Для отправки вложения нужно подключение к интернету.');
           return;
         }
-
+        const fileExt = selectedFile.name.split('.').pop() || 'webp';
+        const filePath = buildMediaPath(chatId, user.id, crypto.randomUUID() + '.' + fileExt);
+        const { error: uploadError } = await supabase.storage.from(CHAT_MEDIA_BUCKET).upload(filePath, selectedFile, {
+          contentType: selectedFile.type, upsert: false,
+        });
+        if (uploadError) throw uploadError;
         mediaUrl = filePath;
         mediaType = selectedFile.type.startsWith('image/') ? 'image' : 'file';
-      } catch (err: unknown) {
-        console.error('Media upload error:', err);
-        const msg = err instanceof Error ? err.message : 'Ошибка отправки файла';
-        setUploadErrorMsg(`Ошибка отправки: ${msg}`);
-        setIsUploading(false);
-        return;
-      } finally {
-        setIsUploading(false);
       }
-    }
-
-    if (sendSoundEnabled) {
-      soundEffects.playSent();
-    }
-
-    await sendMessage(
-      activeChat.id,
-      inputContent.trim(),
-      mediaUrl,
-      mediaType,
-      replyingMessage?.id ?? null
-    );
-    setReplyingMessage(null);
-    setInputContent('');
-    handleClearAttachment();
-
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
+      if (useAuthStore.getState().user?.id !== user.id) return;
+      if (!sendMessage(chatId, content, mediaUrl, mediaType, replyingMessage?.id)) {
+        if (mountedRef.current) setUploadErrorMsg('Не удалось поставить сообщение в очередь.');
+        return;
+      }
+      if (sendSoundEnabled) soundEffects.playSent();
+      if (useChatStore.getState().drafts[chatId] === draft) setDraft(chatId, '');
+      if (mountedRef.current) {
+        setReplyingMessage(null);
+        handleClearAttachment();
+        if (textareaRef.current) textareaRef.current.style.height = 'auto';
+        atBottomRef.current = true;
+        messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
+      }
+    } catch (error) {
+      if (mountedRef.current) setUploadErrorMsg('Не удалось отправить вложение. Попробуйте ещё раз.');
+      console.warn('Message upload failed:', error);
+    } finally {
+      uploadingRef.current = false;
+      if (mountedRef.current) setIsUploading(false);
     }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (sendOnEnter) {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault();
         handleSend();
       }
     } else {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
         e.preventDefault();
         handleSend();
       }
@@ -742,6 +705,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
       </header>
 
+      {connection !== "online" && (
+        <div className="px-3 py-1 text-center text-[11px] bg-orange-500/10 text-orange-500">
+          {connection === "offline" ? "Нет подключения · текстовые сообщения в очереди" : "Подключение…"}
+        </div>
+      )}
+
       {/* PINNED MESSAGE BANNER */}
       {pinnedMessage && (
         <div className="px-4 py-2 bg-[#FF7A00]/10 border-b border-[#FF7A00]/20 flex items-center justify-between text-xs text-zinc-200 z-10">
@@ -757,8 +726,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <button
             onClick={async () => {
               if (!activeChat) return;
-              await setPinnedMessageDb(activeChat.id, null);
-              setPinnedMessage(null);
+              if (await setPinnedMessageDb(activeChat.id, null)) setPinnedMessage(null);
             }}
             className="p-1 rounded text-zinc-400 hover:text-white transition-colors"
             title="Открепить"
@@ -769,7 +737,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       )}
 
       {/* 2. MESSAGES STREAM */}
-      <div className="flex-1 overflow-y-auto p-2 sm:p-4 space-y-1 sm:space-y-2 overscroll-contain">
+      <div ref={messageListRef} onScroll={handleMessageScroll} className="flex-1 overflow-y-auto p-2 sm:p-4 space-y-1 sm:space-y-2 overscroll-contain">
         {isLoadingMessages ? (
           <div className="h-full flex items-center justify-center text-xs text-zinc-400">
             <span className="w-5 h-5 border-2 border-[#FF7A00] border-t-transparent rounded-full animate-spin mr-2" />
@@ -797,6 +765,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               allMessages={messages}
               onToggleSelect={handleToggleSelect}
               onDelete={deleteMessage}
+              onRetry={retryMessage}
               isRead={Boolean(othersReadAt && new Date(msg.created_at) <= new Date(othersReadAt))}
               onToggleReaction={toggleReaction}
               onOpenUserProfile={onOpenUserProfile}
@@ -832,14 +801,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       </div>
 
       {/* 3. ATTACHMENT UPLOAD ERROR BANNER */}
-      {uploadErrorMsg && (
+      {(uploadErrorMsg || chatError) && (
         <div className="px-4 py-2.5 bg-rose-500/15 border-t border-rose-500/30 flex items-center justify-between text-xs text-rose-300">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
-            <span>{uploadErrorMsg}</span>
+            <span>{uploadErrorMsg || chatError}</span>
           </div>
           <button
-            onClick={() => setUploadErrorMsg(null)}
+            onClick={() => { setUploadErrorMsg(null); clearError(); }}
             className="p-1 rounded text-rose-400 hover:text-white"
           >
             <X className="w-4 h-4" />
@@ -927,7 +896,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <button
             onClick={() => {
               setEditingMessage(null);
-              setInputContent('');
+              setEditContent('');
             }}
             className="p-1 rounded text-amber-400 hover:text-white"
           >
@@ -943,7 +912,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             <button
               key={emoji}
               onClick={() => {
-                setInputContent((prev) => prev + emoji);
+                updateInput(inputContent + emoji);
                 setShowEmojiPicker(false);
               }}
               className="text-xl hover:scale-125 active:scale-95 transition-transform p-1 cursor-pointer"
@@ -1039,6 +1008,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 ref={textareaRef}
                 rows={1}
                 value={inputContent}
+                disabled={isUploading}
                 onChange={handleTextareaChange}
                 onPaste={handlePaste}
                 onKeyDown={handleKeyDown}

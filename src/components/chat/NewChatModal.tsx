@@ -91,13 +91,18 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!groupTitle.trim()) return;
+    if (!groupTitle.trim() || isStartingChat) return;
+    setIsStartingChat(true);
+    setErrorMsg(null);
     try {
-      await createGroupChat(groupTitle.trim(), []);
-      onClose();
+      const chatId = await createGroupChat(groupTitle.trim(), []);
+      if (chatId) onClose();
+      else setErrorMsg("Не удалось создать группу. Попробуйте ещё раз.");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Ошибка создания группы';
       setErrorMsg(msg);
+    } finally {
+      setIsStartingChat(false);
     }
   };
 
@@ -236,9 +241,10 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
               </div>
               <button
                 type="submit"
-                className="w-full py-2.5 bg-[#FF7A00] hover:bg-[#E66E00] text-white font-bold text-xs rounded-xl shadow-md transition-colors"
+                disabled={isStartingChat}
+                className="w-full py-2.5 disabled:opacity-50 bg-[#FF7A00] hover:bg-[#E66E00] text-white font-bold text-xs rounded-xl shadow-md transition-colors"
               >
-                Создать группу
+                {isStartingChat ? "Создание…" : "Создать группу"}
               </button>
             </form>
           )}

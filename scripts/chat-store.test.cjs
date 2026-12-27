@@ -1,0 +1,251 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const ts = require('typescript');
+
+const source = ts.transpileModule(fs.readFileSync('src/store/useChatStore.ts', 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const deferred = () => {
+  let resolve;
+  const promise = new Promise(r => { resolve = r; });
+  return { promise, resolve };
+};
+const row = (chatId, id, content = id, sender = 'friend') => ({
+  id, chat_id: chatId, sender_id: sender, content, is_system: false, is_read: false,
+  created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86400000).toISOString(),
+});
+const chat = id => ({ id, type: 'direct', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+
+function harness() {
+  let user = { id: 'me' };
+  let online = true;
+  let visible = true;
+  let focused = true;
+  const calls = [];
+  const handlers = {};
+  const listeners = [];
+  const storage = new Map();
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { get onLine() { return online; } } });
+  globalThis.window = { innerWidth: 400, addEventListener() {}, removeEventListener() {} };
+  globalThis.document = {
+    get visibilityState() { return visible ? 'visible' : 'hidden'; },
+    hasFocus: () => focused, addEventListener() {}, removeEventListener() {},
+  };
+  globalThis.sessionStorage = {
+    getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  };
+  const ok = { data: [], error: null };
+  function request(table) {
+    const query = { table, action: 'select', filters: {}, columns: '', value: null };
+    let promise;
+    const execute = () => {
+      if (!promise) {
+        calls.push({ ...query, filters: { ...query.filters } });
+        promise = Promise.resolve(handlers[table]?.(query) ?? ok);
+      }
+      return promise;
+    };
+    return {
+      select(columns) { query.columns = columns; return this; },
+      eq(k, v) { query.filters[k] = v; return this; },
+      neq(k, v) { query.filters['not_' + k] = v; return this; },
+      gt() { return this; },
+      order() { return this; },
+      limit() { return this; },
+      range(from, to) { query.range = [from, to]; return this; },
+      insert(value) { query.action = 'insert'; query.value = value; return this; },
+      update(value) { query.action = 'update'; query.value = value; return this; },
+      delete() { query.action = 'delete'; return this; },
+      in(k, v) { query.filters[k] = v; return this; },
+      single: execute, maybeSingle: execute, then(resolve, reject) { return execute().then(resolve, reject); },
+    };
+  }
+  const supabase = {
+    from: request,
+    rpc(name, args) {
+      calls.push({ rpc: name, args });
+      return Promise.resolve(handlers[name]?.(args) ?? ok);
+    },
+    channel(name) {
+      const channel = {
+        name, on(_type, filter, callback) { listeners.push({ channel, filter, callback }); return this; },
+        subscribe() { return this; },
+      };
+      return channel;
+    },
+    removeChannel: async () => 'ok',
+  };
+  const imports = {
+    zustand: require('zustand'),
+    '@/lib/supabase': { supabase, isSupabaseConfigured: () => true },
+    './useAuthStore': { useAuthStore: { getState: () => ({ user, profile: null }) } },
+    './useSettingsStore': { useSettingsStore: { getState: () => ({ soundEnabled: false }) } },
+    '@/lib/soundUtils': { soundEffects: { playIncoming() {} } },
+  };
+  const exports = {};
+  new Function('exports', 'require', source)(exports, name => imports[name]);
+  const store = exports.useChatStore;
+  store.setState({ accountId: 'me', chats: [chat('A'), chat('B')] });
+  return {
+    store, handlers, calls, listeners, storage,
+    setUser: value => { user = value; },
+    setOnline: value => { online = value; },
+    setVisible: value => { visible = value; },
+    setFocused: value => { focused = value; },
+  };
+}
+
+test('a delayed history response stays in its own chat', async () => {
+  const { store, handlers } = harness();
+  const a = deferred(), b = deferred();
+  handlers.messages = q => q.filters.chat_id === 'A' ? a.promise : b.promise;
+  store.getState().setActiveChatId('A');
+  store.getState().setActiveChatId('B');
+  b.resolve({ data: [row('B', 'b')], error: null });
+  await flush();
+  a.resolve({ data: [row('A', 'a')], error: null });
+  await flush();
+  assert.equal(store.getState().activeChatId, 'B');
+  assert.deepEqual(store.getState().messages.map(m => m.id), ['b']);
+  assert.deepEqual(store.getState().history.A.map(m => m.id), ['a']);
+  store.getState().stopSession();
+});
+
+test('late responses from a logged-out account cannot populate another session', async () => {
+  const { store, handlers, setUser } = harness();
+  const pending = deferred();
+  handlers.messages = () => pending.promise;
+  store.getState().setActiveChatId('A');
+  setUser({ id: 'other' });
+  store.getState().stopSession();
+  store.setState({ accountId: 'other', activeChatId: 'A' });
+  pending.resolve({ data: [row('A', 'private')], error: null });
+  await flush();
+  assert.deepEqual(store.getState().messages, []);
+  assert.deepEqual(store.getState().history, {});
+  store.getState().stopSession();
+});
+
+test('failed sends remain retryable and retries reuse the same UUID', async () => {
+  const { store, handlers, calls } = harness();
+  const fail = { data: null, error: { message: 'permission denied' } };
+  handlers.messages = q => q.action === 'insert' ? fail : { data: null, error: null };
+  store.setState({ activeChatId: 'A' });
+  assert.equal(store.getState().sendMessage('A', 'hello'), true);
+  await flush();
+  const queued = store.getState().messages[0];
+  assert.equal(queued.delivery_status, 'failed');
+  assert.equal(store.getState().chats[0].last_message, undefined);
+  store.setState({ activeChatId: 'B', messages: [] });
+  handlers.messages = q => q.action === 'insert' ? {
+    data: { ...row('A', q.value.id, 'hello', 'me'), ...q.value }, error: null,
+  } : { data: null, error: null };
+  await store.getState().retryMessage(queued.id);
+  assert.deepEqual(store.getState().messages, []);
+  assert.equal(store.getState().history.A[0].id, queued.id);
+  assert.equal(store.getState().outbox.length, 0);
+  assert.deepEqual(calls.filter(c => c.action === 'insert').map(c => c.value.id), [queued.id, queued.id]);
+  store.getState().stopSession();
+});
+
+test('duplicate response after a committed insert reconciles with the saved message', async () => {
+  const { store, handlers, setOnline } = harness();
+  store.setState({ activeChatId: 'A' });
+  setOnline(false);
+  store.getState().sendMessage('A', 'offline');
+  const pending = store.getState().outbox[0];
+  assert.equal(pending.delivery_status, 'queued');
+  setOnline(true);
+  handlers.messages = q => q.action === 'insert'
+    ? { data: null, error: { message: 'duplicate key' } }
+    : { data: { ...row('A', pending.id, 'offline', 'me') }, error: null };
+  await store.getState().retryMessage(pending.id);
+  assert.equal(store.getState().messages.length, 1);
+  assert.equal(store.getState().messages[0].delivery_status, undefined);
+  assert.equal(store.getState().outbox.length, 0);
+  store.getState().stopSession();
+});
+
+test('failed edit, delete and read do not report success or change confirmed state', async () => {
+  const { store, handlers, setVisible, setFocused, calls } = harness();
+  const original = row('A', 'm', 'original', 'me');
+  store.setState({ activeChatId: 'A', messages: [original], history: { A: [original] }, chats: [{ ...chat('A'), unread_count: 3 }] });
+  handlers.messages = () => ({ error: { message: 'denied' }, data: null });
+  handlers.mark_chat_read = () => ({ error: { message: 'denied' } });
+  assert.equal(await store.getState().editMessage('m', 'modified'), false);
+  assert.equal(await store.getState().deleteMessage('m'), false);
+  assert.equal(store.getState().messages[0].content, 'original');
+  setVisible(false);
+  assert.equal(await store.getState().markChatRead('A'), false);
+  setVisible(true);
+  setFocused(false);
+  assert.equal(await store.getState().markChatRead('A'), false);
+  assert.equal(calls.filter(c => c.rpc === 'mark_chat_read').length, 0);
+  setFocused(true);
+  assert.equal(await store.getState().markChatRead('A'), false);
+  assert.equal(store.getState().chats[0].unread_count, 3);
+  store.getState().stopSession();
+});
+
+test('realtime updates an inactive chat without adding its messages to the open chat', async () => {
+  const { store, listeners } = harness();
+  const original = row('A', 'a');
+  store.setState({ activeChatId: 'A', messages: [original], history: { A: [original] } });
+  store.getState().subscribeToRealtime();
+  const handler = listeners.find(x => x.filter.table === 'messages' && x.filter.event === 'INSERT' && x.filter.filter === 'chat_id=eq.B');
+  assert.ok(handler);
+  const incoming = row('B', 'b');
+  incoming.created_at = new Date(Date.now() + 500).toISOString();
+  handler.callback({ new: incoming });
+  handler.callback({ new: incoming });
+  assert.deepEqual(store.getState().messages.map(m => m.id), ['a']);
+  assert.deepEqual(store.getState().history.B.map(m => m.id), ['b']);
+  assert.equal(store.getState().chats[0].id, 'B');
+  store.getState().stopSession();
+});
+
+test('read access is bounded to the message shown to the user', async () => {
+  const { store, handlers, calls } = harness();
+  store.setState({ activeChatId: 'A' });
+  handlers.mark_chat_read_through = () => ({ error: null, data: true });
+  assert.equal(await store.getState().markChatRead('A', 'visible-id'), true);
+  assert.deepEqual(calls.find(c => c.rpc === 'mark_chat_read_through').args, {
+    p_chat_id: 'A', p_message_id: 'visible-id',
+  });
+  assert.equal(calls.some(c => c.rpc === 'mark_chat_read'), false);
+  store.getState().stopSession();
+});
+
+test('offline outbox is restored on reload and cleared when switching accounts', async () => {
+  const { store, storage, setUser, setOnline } = harness();
+  setOnline(false);
+  store.setState({ activeChatId: 'A' });
+  store.getState().sendMessage('A', 'queued');
+  const id = store.getState().outbox[0].id;
+  store.getState().stopSession();
+  assert.ok(storage.has('vozduxan_outbox_me'));
+  store.getState().startSession('me');
+  assert.equal(store.getState().outbox[0].id, id);
+  assert.equal(store.getState().outbox[0].delivery_status, 'queued');
+  setUser({ id: 'other' });
+  store.getState().stopSession();
+  assert.equal(store.getState().outbox.length, 0);
+  assert.equal(storage.has('vozduxan_outbox_me'), false);
+});
+
+test('history loads all pages instead of dropping messages beyond the server limit', async () => {
+  const { store, handlers, calls } = harness();
+  const records = Array.from({ length: 510 }, (_, i) => ({
+    ...row('A', String(i)), created_at: new Date(Date.now() - i * 1000).toISOString(),
+  }));
+  handlers.messages = q => ({ data: records.slice(q.range[0], q.range[1] + 1), error: null });
+  store.setState({ activeChatId: 'A' });
+  await store.getState().fetchMessages('A');
+  assert.equal(store.getState().messages.length, 510);
+  assert.equal(store.getState().messages.at(-1).id, '0');
+  assert.equal(calls.filter(c => c.table === 'messages').length, 3);
+  store.getState().stopSession();
+});

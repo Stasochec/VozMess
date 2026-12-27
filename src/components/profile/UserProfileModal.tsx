@@ -38,6 +38,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const { isUserOnline } = usePresenceStore();
 
   const [copied, setCopied] = useState(false);
+  const [startingChat, setStartingChat] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [commonGroups, setCommonGroups] = useState<Chat[]>([]);
   const [isLoadingGroups, setIsLoadingGroups] = useState(false);
 
@@ -114,9 +116,17 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     if (onStartDirectChat) {
       onStartDirectChat(user);
       onClose();
-    } else {
-      await createDirectChat(user);
-      onClose();
+    } else if (!startingChat) {
+      setStartingChat(true);
+      setChatError(null);
+      try {
+        if (await createDirectChat(user)) onClose();
+        else setChatError('Не удалось открыть диалог.');
+      } catch (error) {
+        setChatError(error instanceof Error ? error.message : 'Не удалось открыть диалог.');
+      } finally {
+        setStartingChat(false);
+      }
     }
   };
 
@@ -204,15 +214,17 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             )}
           </div>
 
+          {chatError && <p className="mt-3 text-xs text-rose-400">{chatError}</p>}
           {/* Action: Send message */}
           {!isSelf && (
             <div className="mt-4 w-full flex gap-2">
               <button
                 onClick={handleSendMessage}
+                disabled={startingChat}
                 className="flex-1 py-2.5 bg-gradient-to-r from-[#FF7A00] to-[#FF5500] hover:from-[#E66E00] hover:to-[#E03D00] text-white font-bold text-xs rounded-xl shadow-lg shadow-[#FF7A00]/25 transition-all flex items-center justify-center gap-2"
               >
                 <MessageSquare className="w-4 h-4" />
-                <span>Написать сообщение</span>
+                <span>{startingChat ? "Подключение…" : "Написать сообщение"}</span>
               </button>
             </div>
           )}

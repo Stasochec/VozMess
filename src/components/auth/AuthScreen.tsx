@@ -44,7 +44,7 @@ export const AuthScreen: React.FC = () => {
   const isSubmitDisabled = isSubmitting || (mode === 'signup' && !isUsernameValid);
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-[#0F0F12] select-none font-sans relative overflow-hidden">
+    <div className="h-[100dvh] w-full flex flex-col items-center p-4 bg-[#0F0F12] select-none font-sans relative overflow-y-auto overflow-x-hidden">
       {/* Background ambient orange glow */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] rounded-full bg-[#FF7A00]/10 blur-[130px] pointer-events-none" />
 
@@ -52,7 +52,7 @@ export const AuthScreen: React.FC = () => {
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.3 }}
-        className="w-full max-w-md bg-[#16161C] border border-[#2B2B36] rounded-3xl shadow-[0_25px_60px_-15px_rgba(255,122,0,0.3)] overflow-hidden z-10"
+        className="w-full max-w-md my-auto shrink-0 bg-[#16161C] border border-[#2B2B36] rounded-3xl shadow-[0_25px_60px_-15px_rgba(255,122,0,0.3)] overflow-hidden z-10"
       >
         {/* Brand Header */}
         <div className="px-6 pt-8 pb-5 text-center bg-gradient-to-b from-[#25150A] to-[#16161C] border-b border-[#291F18]">
@@ -152,7 +152,7 @@ export const AuthScreen: React.FC = () => {
                       type="text"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="Стас"
+                      placeholder="Имя"
                       className="w-full pl-9 pr-3.5 py-2.5 bg-[#1C1C24] border border-[#2E2E3C] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#FF7A00] transition-colors"
                     />
                   </div>

@@ -37,7 +37,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenNewChat,
   onOpenSettings,
 }) => {
-  const { chats, activeChatId, setActiveChatId, searchQuery, setSearchQuery, activeFilter, setActiveFilter, isLoadingChats } =
+  const { chats, activeChatId, setActiveChatId, searchQuery, setSearchQuery, activeFilter, setActiveFilter, isLoadingChats, error, fetchChats, clearError, connection, drafts, outbox } =
     useChatStore();
   const { profile, signOut } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
@@ -152,6 +152,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </div>
 
+      {connection !== 'online' && (
+        <div className="px-3 py-1 text-center text-[11px] text-orange-500 bg-orange-500/10">
+          {connection === 'offline' ? 'Нет подключения' : 'Подключение…'}
+        </div>
+      )}
+      {!activeChatId && error && (
+        <div className="px-3 py-2 text-xs text-rose-500 bg-rose-500/10">
+          <p>{error}</p>
+          <button className="mt-1 underline font-semibold" onClick={() => { clearError(); void fetchChats(); }}>Повторить</button>
+        </div>
+      )}
       {/* 4. CHAT LIST */}
       <div className="flex-1 overflow-y-auto divide-y divide-transparent">
         {isLoadingChats ? (
@@ -174,6 +185,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const isActive = activeChatId === chat.id;
             const name = getChatDisplayName(chat);
             const avatarSrc = getChatAvatarSrc(chat);
+            const draft = drafts[chat.id];
+            const queued = [...outbox].reverse().find(m => m.chat_id === chat.id);
             const ttl = chat.last_message ? getRemainingTTL(chat.last_message.expires_at) : null;
 
             return (
@@ -231,7 +244,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           : 'text-zinc-500 dark:text-zinc-400'
                       }`}
                     >
-                      {chat.last_message ? (
+                      {draft ? (
+                        <><span className="text-orange-500 font-semibold">Черновик: </span>{draft}</>
+                      ) : queued ? (
+                        <><span className="text-orange-500 font-semibold">{queued.delivery_status === "failed" ? "Ошибка: " : "Отправка: "}</span>{queued.content || "Вложение"}</>
+                      ) : chat.last_message ? (
                         <>
                           {chat.last_message.is_system ? (
                             <span className="text-[#FF7A00] font-semibold mr-1">СИСТЕМА</span>

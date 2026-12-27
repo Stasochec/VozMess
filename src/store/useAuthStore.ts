@@ -3,6 +3,8 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { Profile } from '@/types';
 
+let initialization: Promise<void> | null = null;
+
 interface AuthState {
   user: User | null;
   profile: Profile | null;
@@ -27,62 +29,43 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isSubmitting: false,
   error: null,
 
-  init: async () => {
-    set({ isInitialLoading: true, error: null });
-
-    if (!isSupabaseConfigured()) {
-      set({ isInitialLoading: false });
-      return;
-    }
-
-    try {
-      // 1. Check existing stored session
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-
-      if (sessionError) {
-        console.warn('Session check warning:', sessionError.message);
+  init: () => {
+    if (initialization) return initialization;
+    initialization = (async () => {
+      set({ isInitialLoading: true, error: null });
+      if (!isSupabaseConfigured()) {
+        set({ isInitialLoading: false });
+        return;
       }
 
-      if (session?.user) {
-        set({ user: session.user, session });
+      let profileRequest = 0;
+      const syncSession = (session: Session | null) => {
+        const user = session?.user || null;
+        const sameUser = get().user?.id === user?.id;
+        set({ user, session, profile: sameUser && user ? get().profile : null });
+        const request = ++profileRequest;
+        if (!user) return;
+        // Supabase auth callbacks must return before making another authenticated request.
+        setTimeout(async () => {
+          const { data, error } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
+          if (!error && data && request === profileRequest && get().user?.id === user.id) set({ profile: data });
+        }, 0);
+      };
 
-        // Fetch fresh profile from database
-        const { data: profileData, error: profileErr } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', session.user.id)
-          .maybeSingle();
-
-        if (profileData) {
-          set({ profile: profileData });
-        } else if (profileErr) {
-          console.error('Failed to fetch profile:', profileErr.message);
-        }
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) console.warn('Session check warning:', error.message);
+        syncSession(session);
+        supabase.auth.onAuthStateChange((_event, nextSession) => {
+          syncSession(nextSession);
+        });
+      } catch (error) {
+        console.error('Auth initialization error:', error);
+      } finally {
+        set({ isInitialLoading: false });
       }
-
-      // 2. Setup auth state listener for automatic token refresh & login state sync
-      supabase.auth.onAuthStateChange(async (event, newSession) => {
-        if (newSession?.user) {
-          set({ user: newSession.user, session: newSession });
-
-          const { data: profileData } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', newSession.user.id)
-            .maybeSingle();
-
-          if (profileData) {
-            set({ profile: profileData });
-          }
-        } else if (event === 'SIGNED_OUT') {
-          set({ user: null, profile: null, session: null });
-        }
-      });
-    } catch (err: unknown) {
-      console.error('Auth initialization error:', err);
-    } finally {
-      set({ isInitialLoading: false });
-    }
+    })();
+    return initialization;
   },
 
   signIn: async (identifier, password) => {

@@ -15,6 +15,7 @@ interface MessageBubbleProps {
   isRead?: boolean;
   onToggleSelect?: (id: string) => void;
   onDelete?: (id: string) => void;
+  onRetry?: (id: string) => void;
   onOpenUserProfile?: (user: Profile) => void;
   onOpenMedia?: (
     mediaUrl: string,
@@ -38,6 +39,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onToggleSelect,
   onToggleReaction,
   onDelete,
+  onRetry,
   onOpenUserProfile,
   onOpenMedia,
   onOpenContextMenu,
@@ -159,7 +161,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           e.stopPropagation();
           if (isSelectMode) {
             onToggleSelect?.(message.id);
-          } else {
+          } else if (!message.delivery_status) {
             onOpenContextMenu?.(e, message);
           }
         }}
@@ -170,7 +172,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             return;
           }
           // On mobile or on double click, open Telegram context menu
-          if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          if (!message.delivery_status && typeof window !== 'undefined' && window.innerWidth < 768) {
             onOpenContextMenu?.(e, message);
           }
         }}
@@ -302,7 +304,25 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
           <span className="font-mono">{formatMessageTime(message.created_at)}</span>
 
-          {isOutgoing && (
+          {isOutgoing && message.delivery_status && (
+            message.delivery_status === 'sending' ? (
+              <Clock className="w-3.5 h-3.5" aria-label="Отправляется" />
+            ) : (
+              <>
+                <button type="button" className="text-rose-400 font-semibold underline" onClick={e => {
+                  e.stopPropagation();
+                  onRetry?.(message.id);
+                }}>
+                  {message.delivery_status === 'queued' ? 'В очереди · повторить' : 'Ошибка · повторить'}
+                </button>
+                <button type="button" title="Отменить отправку" aria-label="Отменить отправку"
+                  className="p-1 text-rose-400" onClick={e => { e.stopPropagation(); onDelete?.(message.id); }}>
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )
+          )}
+          {isOutgoing && !message.delivery_status && (
             <span className={isRead ? 'text-[#FF7A00] dark:text-orange-200' : 'opacity-60'}>
               {isRead ? (
                 <CheckCheck className="w-3.5 h-3.5" />

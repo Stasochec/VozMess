@@ -2,33 +2,53 @@ import { create } from 'zustand';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { Chat, Message, Profile } from '@/types';
 import { useAuthStore } from './useAuthStore';
+import { useSettingsStore } from './useSettingsStore';
+import { soundEffects } from '@/lib/soundUtils';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
-let subscribedChatSignature = '';
+const messageSelect = '*, sender:profiles!messages_sender_id_fkey(*), reply_to:messages!messages_reply_to_id_fkey(id, content, media_type, sender:profiles!messages_sender_id_fkey(*))';
+const lifetime = 14 * 24 * 60 * 60 * 1000;
+
+const sortMessages = (messages: Message[]) => messages.sort((a, b) =>
+  Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
+const sortChats = (chats: Chat[]) => chats.sort((a, b) =>
+  Date.parse(b.last_message?.created_at || b.updated_at) - Date.parse(a.last_message?.created_at || a.updated_at));
+const live = (message: Message) => Date.parse(message.expires_at) > Date.now();
+const errorText = (error: unknown) =>
+  typeof error === 'object' && error && 'message' in error ? String(error.message) : String(error);
 
 interface ChatState {
+  accountId: string | null;
   chats: Chat[];
   activeChatId: string | null;
   messages: Message[];
+  history: Record<string, Message[]>;
+  outbox: Message[];
+  drafts: Record<string, string>;
   isLoadingChats: boolean;
   isLoadingMessages: boolean;
   searchQuery: string;
   activeFilter: 'all' | 'direct' | 'group' | 'channel';
   realtimeSubscription: RealtimeChannel | null;
-  activeChatChannel: RealtimeChannel | null;
   othersReadAt: string | null;
+  error: string | null;
+  connection: 'connecting' | 'online' | 'offline';
 
+  startSession: (userId: string) => void;
+  stopSession: () => void;
   setActiveChatId: (id: string | null) => void;
   setSearchQuery: (query: string) => void;
   setActiveFilter: (filter: 'all' | 'direct' | 'group' | 'channel') => void;
-
+  setDraft: (chatId: string, content: string) => void;
+  clearError: () => void;
   fetchChats: () => Promise<void>;
   fetchMessages: (chatId: string) => Promise<void>;
-  markChatRead: (chatId: string) => Promise<void>;
-  sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null) => Promise<void>;
-  editMessage: (messageId: string, newContent: string) => Promise<void>;
-  deleteMessage: (messageId: string) => Promise<void>;
-  deleteMessages: (messageIds: string[]) => Promise<void>;
+  markChatRead: (chatId: string, messageId?: string) => Promise<boolean>;
+  sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null) => boolean;
+  retryMessage: (messageId: string) => Promise<void>;
+  editMessage: (messageId: string, newContent: string) => Promise<boolean>;
+  deleteMessage: (messageId: string) => Promise<boolean>;
+  deleteMessages: (messageIds: string[]) => Promise<boolean>;
   setPinnedMessage: (chatId: string, messageId: string | null) => Promise<boolean>;
   toggleReaction: (messageId: string, emoji: string) => Promise<void>;
   loadReactions: (chatId: string) => Promise<void>;
@@ -37,772 +57,607 @@ interface ChatState {
   createGroupChat: (title: string, memberIds: string[]) => Promise<string | null>;
   broadcastAnnouncement: (text: string) => Promise<{ success: boolean; error?: string }>;
   subscribeToRealtime: () => void;
-  unsubscribeFromRealtime: () => void;
-  subscribeToChatMessages: (chatId: string) => void;
-  unsubscribeFromChatMessages: () => void;
-  addRealtimeMessage: (message: Message) => void;
-  removeRealtimeMessage: (messageId: string) => void;
-  updateRealtimeMessage: (message: Message) => void;
 }
 
-export const useChatStore = create<ChatState>((set, get) => ({
-  chats: [],
-  activeChatId: null,
-  messages: [],
-  isLoadingChats: false,
-  isLoadingMessages: false,
-  searchQuery: '',
-  activeFilter: 'all',
-  realtimeSubscription: null,
-  activeChatChannel: null,
-  othersReadAt: null,
+function visibleMessages(state: ChatState, chatId = state.activeChatId): Message[] {
+  if (!chatId) return [];
+  const byId = new Map<string, Message>();
+  for (const message of state.outbox) {
+    if (message.chat_id === chatId && live(message)) byId.set(message.id, message);
+  }
+  for (const message of state.history[chatId] || []) {
+    if (live(message)) byId.set(message.id, message);
+  }
+  return sortMessages([...byId.values()]);
+}
 
-  setActiveChatId: (id) => {
-    const prevId = get().activeChatId;
-    if (prevId !== id) {
-      get().unsubscribeFromChatMessages();
+function restoreOutbox(accountId: string): Message[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('vozduxan_outbox_' + accountId) || '[]') as Message[];
+    return saved.filter(m => m.sender_id === accountId && live(m)).map(m => ({
+      ...m, delivery_status: m.delivery_status === 'failed' ? 'failed' : 'queued',
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export const useChatStore = create<ChatState>((set, get) => {
+  let chatRequest = 0;
+  let sessionVersion = 0;
+  let channelSignature = '';
+  let historyRequests: Record<string, number> = {};
+  let reactionRequests: Record<string, number> = {};
+  let readRequest = 0;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let refreshHistory = false;
+  let refreshInterval: ReturnType<typeof setInterval> | undefined;
+  let inFlight = new Set<string>();
+  const seenIncoming = new Set<string>();
+  const belongsToSession = (accountId: string | null, version = sessionVersion) =>
+    accountId !== null && get().accountId === accountId &&
+    useAuthStore.getState().user?.id === accountId && version === sessionVersion;
+
+  function project() {
+    set(state => ({ messages: visibleMessages(state) }));
+  }
+
+  function saveOutbox(outbox: Message[]) {
+    const accountId = get().accountId;
+    if (!accountId) return;
+    try {
+      sessionStorage.setItem('vozduxan_outbox_' + accountId, JSON.stringify(outbox.filter(live)));
+    } catch {
+      // In private browsing or when storage is full, keep the queue in memory.
     }
-    set({ activeChatId: id });
-    if (id) {
-      get().fetchMessages(id);
+    set({ outbox: outbox.filter(live) });
+    project();
+  }
+
+  function updateHistory(chatId: string, update: (messages: Message[]) => Message[]) {
+    set(state => ({ history: { ...state.history, [chatId]: update(state.history[chatId] || []) } }));
+    if (get().activeChatId === chatId) project();
+  }
+
+  function confirmMessage(message: Message) {
+    const existing = get().history[message.chat_id]?.find(m => m.id === message.id);
+    const pending = get().outbox.find(m => m.id === message.id);
+    const saved = { ...pending, ...existing, ...message, sender: message.sender || existing?.sender || pending?.sender, delivery_status: undefined };
+    updateHistory(message.chat_id, messages => sortMessages([
+      ...messages.filter(m => m.id !== message.id),
+      saved,
+    ]));
+    if (get().outbox.some(m => m.id === message.id)) {
+      saveOutbox(get().outbox.filter(m => m.id !== message.id));
     }
-  },
+    set(state => ({ chats: sortChats(state.chats.map(chat => {
+      if (chat.id !== message.chat_id) return chat;
+      if (chat.last_message && Date.parse(chat.last_message.created_at) > Date.parse(message.created_at)) return chat;
+      return { ...chat, last_message: saved };
+    })) }));
+  }
 
-  setSearchQuery: (searchQuery) => set({ searchQuery }),
-  setActiveFilter: (activeFilter) => set({ activeFilter }),
+  function scheduleRefresh(includeHistory = true) {
+    refreshHistory ||= includeHistory;
+    if (refreshTimer) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      const include = refreshHistory;
+      refreshHistory = false;
+      void get().fetchChats();
+      const chatId = get().activeChatId;
+      if (include && chatId) void get().fetchMessages(chatId);
+    }, 150);
+  }
 
-  fetchChats: async () => {
-    const authStore = useAuthStore.getState();
-    const currentUserId = authStore.user?.id;
-
-    if (!isSupabaseConfigured() || !currentUserId) {
-      set({ chats: [], isLoadingChats: false });
+  function resume() {
+    if (!get().accountId) return;
+    if (!navigator.onLine) {
+      set({ connection: 'offline' });
       return;
     }
+    scheduleRefresh();
+    if (get().outbox.some(m => !live(m))) saveOutbox(get().outbox.filter(live));
+    for (const pending of get().outbox) {
+      if (pending.delivery_status === 'queued') void get().retryMessage(pending.id);
+    }
+  }
 
-    set({ isLoadingChats: true });
-    try {
-      const [memberRes, unreadRes] = await Promise.all([
-        supabase
-          .from('chat_members')
-          .select(`
-            chat_id,
-            chats (*)
-          `)
-          .eq('user_id', currentUserId),
-        supabase.rpc('get_unread_counts'),
-      ]);
-
-      if (memberRes.error) throw memberRes.error;
-
-      const unreadMap = new Map<string, number>();
-      for (const row of (unreadRes.data || []) as { chat_id: string; unread_count: number }[]) {
-        unreadMap.set(row.chat_id, Number(row.unread_count) || 0);
+  function notify(message: Message) {
+    if (message.sender_id === get().accountId || seenIncoming.has(message.id)) return;
+    seenIncoming.add(message.id);
+    if (seenIncoming.size > 500) seenIncoming.delete(seenIncoming.values().next().value!);
+    const settings = useSettingsStore.getState();
+    if (settings.soundEnabled) soundEffects.playIncoming();
+    if (!settings.desktopNotifications || (document.visibilityState === 'visible' && document.hasFocus() &&
+      message.chat_id === get().activeChatId)) return;
+    if ('Notification' in window && Notification.permission === 'granted') {
+      const chat = get().chats.find(c => c.id === message.chat_id);
+      try {
+        new Notification(chat?.other_user?.display_name || chat?.title || 'Vozduxan', {
+          body: message.content || 'Новое вложение',
+          icon: chat?.other_user?.avatar_url || chat?.avatar_url || undefined,
+        });
+      } catch {
+        // Some mobile browsers only support notifications through a service worker.
       }
+    }
+  }
 
-      const memberRecords = memberRes.data;
-      const loadedChats: Chat[] = [];
-      const nowIso = new Date().toISOString();
+  return {
+    accountId: null, chats: [], activeChatId: null, messages: [], history: {}, outbox: [], drafts: {},
+    isLoadingChats: false, isLoadingMessages: false, searchQuery: '', activeFilter: 'all',
+    realtimeSubscription: null, othersReadAt: null, error: null, connection: 'connecting',
 
-      for (const item of memberRecords || []) {
-        const rawChat = (item as unknown as { chats: Chat }).chats;
-        if (!rawChat) continue;
+    startSession: (userId) => {
+      if (get().accountId === userId) return;
+      get().stopSession();
+      set({ accountId: userId, outbox: restoreOutbox(userId), connection: navigator.onLine ? 'connecting' : 'offline' });
+      window.addEventListener('online', resume);
+      window.addEventListener('offline', resume);
+      window.addEventListener('focus', resume);
+      document.addEventListener('visibilitychange', resume);
+      refreshInterval = setInterval(() => {
+        if (document.visibilityState === 'visible') resume();
+      }, 60_000);
+      get().subscribeToRealtime();
+      void get().fetchChats();
+      resume();
+    },
 
-        // Fetch last non-expired message
-        const { data: lastMsgs } = await supabase
-          .from('messages')
-          .select('*, sender:profiles(*)')
-          .eq('chat_id', rawChat.id)
-          .gt('expires_at', nowIso)
-          .order('created_at', { ascending: false })
-          .limit(1);
+    stopSession: () => {
+      const accountId = get().accountId;
+      if (accountId && accountId !== useAuthStore.getState().user?.id) {
+        try { sessionStorage.removeItem("vozduxan_outbox_" + accountId); } catch { /* Storage unavailable. */ }
+      }
+      sessionVersion++;
+      chatRequest++;
+      historyRequests = {};
+      reactionRequests = {};
+      readRequest++;
+      inFlight = new Set();
+      seenIncoming.clear();
+      channelSignature = '';
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+      refreshHistory = false;
+      clearInterval(refreshInterval);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('offline', resume);
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resume);
+      const channel = get().realtimeSubscription;
+      if (channel) void supabase.removeChannel(channel);
+      set({
+        accountId: null, chats: [], activeChatId: null, messages: [], history: {}, outbox: [], drafts: {},
+        realtimeSubscription: null, othersReadAt: null, error: null, isLoadingChats: false,
+        isLoadingMessages: false, searchQuery: '', activeFilter: 'all', connection: 'connecting',
+      });
+    },
 
-        const lastMessage = lastMsgs && lastMsgs.length > 0 ? lastMsgs[0] : null;
+    setActiveChatId: id => {
+      if (id === get().activeChatId) return;
+      readRequest++;
+      set(state => ({
+        activeChatId: id, messages: visibleMessages(state, id),
+        othersReadAt: null, error: null, isLoadingMessages: Boolean(id && !state.history[id]),
+      }));
+      if (id) void get().fetchMessages(id);
+    },
+    setSearchQuery: searchQuery => set({ searchQuery }),
+    setActiveFilter: activeFilter => set({ activeFilter }),
+    setDraft: (chatId, content) => set(state => ({ drafts: { ...state.drafts, [chatId]: content } })),
+    clearError: () => set({ error: null }),
 
-        // For direct chats, fetch the counterpart's profile
-        let otherUser: Profile | undefined = undefined;
-        if (rawChat.type === 'direct') {
-          const { data: otherMember } = await supabase
-            .from('chat_members')
-            .select('user_id, profiles(*)')
-            .eq('chat_id', rawChat.id)
-            .neq('user_id', currentUserId)
-            .maybeSingle();
-
-          if (otherMember) {
-            otherUser = (otherMember as unknown as { profiles: Profile }).profiles;
-          }
+    fetchChats: async () => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!isSupabaseConfigured() || !belongsToSession(accountId, version)) return;
+      const request = ++chatRequest;
+      if (!get().chats.length) set({ isLoadingChats: true });
+      try {
+        const [members, unread] = await Promise.all([
+          supabase.from('chat_members').select('chat_id, chats (*)').eq('user_id', accountId!),
+          supabase.rpc('get_unread_counts'),
+        ]);
+        if (members.error) throw members.error;
+        if (unread.error) console.warn("Unread counts unavailable:", unread.error.message);
+        const counts = new Map<string, number>((unread.data || []).map(
+          (row: { chat_id: string; unread_count: number }) => [row.chat_id, Number(row.unread_count)]));
+        const chats = await Promise.all((members.data || []).map(async item => {
+          const chat = (item as unknown as { chats: Chat }).chats;
+          if (!chat) return null;
+          const [last, other] = await Promise.all([
+            supabase.from('messages').select('*, sender:profiles(*)').eq('chat_id', chat.id)
+              .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1),
+            chat.type === 'direct' ? supabase.from('chat_members').select('user_id, profiles(*)')
+              .eq('chat_id', chat.id).neq('user_id', accountId!).maybeSingle() : Promise.resolve({ data: null, error: null }),
+          ]);
+          if (last.error) throw last.error;
+          if (other.error) console.warn("Could not resolve direct chat profile:", other.error.message);
+          return {
+            ...chat, last_message: last.data?.[0] || null,
+            other_user: (other.data as unknown as { profiles: Profile } | null)?.profiles || undefined,
+            unread_count: counts.get(chat.id) ?? get().chats.find(c => c.id === chat.id)?.unread_count ?? 0,
+          } as Chat;
+        }));
+        if (!belongsToSession(accountId, version) || request !== chatRequest) return;
+        const loaded = sortChats(chats.filter((chat): chat is Chat => chat !== null));
+        const previous = get().chats;
+        set({ chats: loaded });
+        const active = get().activeChatId;
+        if (active && !loaded.some(c => c.id === active)) get().setActiveChatId(null);
+        const allowed = new Set(loaded.map(c => c.id));
+        set(state => ({ history: Object.fromEntries(Object.entries(state.history).filter(([chatId]) => allowed.has(chatId))) }));
+        if (!get().activeChatId && !previous.length && loaded.length && window.innerWidth >= 768) {
+          get().setActiveChatId(loaded[0].id);
         }
+        get().subscribeToRealtime();
+      } catch (error) {
+        if (belongsToSession(accountId, version) && request === chatRequest) {
+          set({ error: 'Не удалось обновить чаты. ' + errorText(error) });
+        }
+      } finally {
+        if (belongsToSession(accountId, version) && request === chatRequest) set({ isLoadingChats: false });
+      }
+    },
 
-        loadedChats.push({
-          ...rawChat,
-          last_message: lastMessage,
-          other_user: otherUser,
-          unread_count: unreadMap.get(rawChat.id) || 0,
+    fetchMessages: async chatId => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return;
+      const request = (historyRequests[chatId] || 0) + 1;
+      historyRequests[chatId] = request;
+      const current = () => belongsToSession(accountId, version) && historyRequests[chatId] === request;
+      try {
+        const now = new Date().toISOString();
+        const pageSize = 250;
+        const byId = new Map<string, Message>();
+        let columns = messageSelect;
+        for (let offset = 0; current(); offset += pageSize) {
+          const query = (select: string) => supabase.from('messages').select(select)
+            .eq('chat_id', chatId).gt('expires_at', now)
+            .order('created_at', { ascending: false }).order('id', { ascending: false })
+            .range(offset, offset + pageSize - 1);
+          let { data, error } = await query(columns);
+          if (offset === 0 && error?.code === 'PGRST200') {
+            columns = '*, sender:profiles(*)';
+            ({ data, error } = await query(columns));
+          }
+          if (error) throw error;
+          const page = (data || []) as unknown as Message[];
+          for (const message of page) byId.set(message.id, message);
+          if (page.length < pageSize) break;
+        }
+        if (!current()) return;
+        const previous = new Map((get().history[chatId] || []).map(m => [m.id, m]));
+        const rows = sortMessages([...byId.values()]);
+        updateHistory(chatId, () => rows.map(m => ({ ...m, reactions: previous.get(m.id)?.reactions })));
+        const confirmed = new Set(rows.map(m => m.id));
+        if (get().outbox.some(m => confirmed.has(m.id))) saveOutbox(get().outbox.filter(m => !confirmed.has(m.id)));
+        if (get().activeChatId === chatId) {
+          void get().loadReactions(chatId);
+          void get().loadReadState(chatId);
+        }
+      } catch (error) {
+        if (current() && get().activeChatId === chatId) set({ error: 'Не удалось загрузить сообщения. ' + errorText(error) });
+      } finally {
+        if (current() && get().activeChatId === chatId) set({ isLoadingMessages: false });
+      }
+    },
+
+    markChatRead: async (chatId, messageId) => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version) || get().activeChatId !== chatId ||
+        document.visibilityState !== 'visible' || !document.hasFocus()) return false;
+      let result = messageId
+        ? await supabase.rpc('mark_chat_read_through', { p_chat_id: chatId, p_message_id: messageId })
+        : await supabase.rpc('mark_chat_read', { p_chat_id: chatId });
+      // Existing deployments can still use the old RPC until reliability_patch.sql is applied.
+      if (result.error?.code === 'PGRST202' && messageId) {
+        if (!belongsToSession(accountId, version) || get().activeChatId !== chatId ||
+          document.visibilityState !== 'visible' || !document.hasFocus()) return false;
+        result = await supabase.rpc('mark_chat_read', { p_chat_id: chatId });
+      }
+      if (result.error || result.data === false || !belongsToSession(accountId, version)) return false;
+      // Reconcile the authoritative count, including messages that arrived during the RPC.
+      scheduleRefresh(false);
+      return true;
+    },
+
+    sendMessage: (chatId, content, mediaUrl, mediaType, replyToId) => {
+      const accountId = get().accountId;
+      if (!belongsToSession(accountId) || !get().chats.some(c => c.id === chatId) || (!content.trim() && !mediaUrl)) return false;
+      const reply = (get().history[chatId] || []).find(m => m.id === replyToId);
+      const message: Message = {
+        id: crypto.randomUUID(), chat_id: chatId, sender_id: accountId!,
+        content: content.trim() || null, media_url: mediaUrl || null, media_type: mediaType || null,
+        is_system: false, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + lifetime).toISOString(),
+        is_read: false, sender: useAuthStore.getState().profile || undefined, reply_to_id: replyToId || null,
+        reply_to: reply ? { id: reply.id, content: reply.content, media_type: reply.media_type, sender: reply.sender } : null,
+        delivery_status: 'queued',
+      };
+      saveOutbox([...get().outbox, message]);
+      if (navigator.onLine) void get().retryMessage(message.id);
+      return true;
+    },
+
+    retryMessage: async messageId => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      const message = get().outbox.find(m => m.id === messageId);
+      if (!message || !belongsToSession(accountId, version) || inFlight.has(messageId)) return;
+      if (!navigator.onLine) {
+        saveOutbox(get().outbox.map(m => m.id === messageId ? { ...m, delivery_status: 'queued' } : m));
+        return;
+      }
+      if (!live(message)) {
+        saveOutbox(get().outbox.filter(m => m.id !== messageId));
+        return;
+      }
+      const requests = inFlight;
+      requests.add(messageId);
+      saveOutbox(get().outbox.map(m => m.id === messageId ? { ...m, delivery_status: 'sending' } : m));
+      try {
+        const select = message.reply_to_id ? messageSelect : "*, sender:profiles(*)";
+        const payload = {
+          id: message.id, chat_id: message.chat_id, sender_id: message.sender_id, content: message.content,
+          media_url: message.media_url || null, media_type: message.media_type || null,
+          expires_at: message.expires_at, ...(message.reply_to_id ? { reply_to_id: message.reply_to_id } : {}),
+        };
+        let { data, error } = await supabase.from('messages').insert(payload).select(select).single();
+        if (error) {
+          // A response can be lost after the insert commits. The original UUID makes retry idempotent.
+          const existing = await supabase.from('messages').select(select).eq('id', messageId)
+            .eq('sender_id', accountId!).maybeSingle();
+          if (!existing.data) throw error;
+          data = existing.data;
+        }
+        if (!belongsToSession(accountId, version)) return;
+        if (!data) throw new Error('Сервер не подтвердил сообщение');
+        historyRequests[message.chat_id] = (historyRequests[message.chat_id] || 0) + 1;
+        confirmMessage(data as unknown as Message);
+        scheduleRefresh();
+      } catch (error) {
+        if (!belongsToSession(accountId, version)) return;
+        const queued = !navigator.onLine || /fetch|network|timeout|failed to fetch/i.test(errorText(error));
+        saveOutbox(get().outbox.map(m => m.id === messageId ? { ...m, delivery_status: queued ? 'queued' : 'failed' } : m));
+        console.warn('Message delivery failed:', errorText(error));
+      } finally {
+        requests.delete(messageId);
+      }
+    },
+
+    editMessage: async (messageId, newContent) => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      const message = get().messages.find(m => m.id === messageId && !m.delivery_status);
+      if (!message || !belongsToSession(accountId, version)) return false;
+      const { data, error } = await supabase.from('messages').update({ content: newContent }).eq('id', messageId)
+        .select('*, sender:profiles(*)').maybeSingle();
+      if (!belongsToSession(accountId, version)) return false;
+      if (error || !data) {
+        if (get().activeChatId === message.chat_id) set({ error: 'Не удалось изменить сообщение.' });
+        return false;
+      }
+      historyRequests[message.chat_id] = (historyRequests[message.chat_id] || 0) + 1;
+      confirmMessage(data as unknown as Message);
+      scheduleRefresh();
+      return true;
+    },
+
+    deleteMessage: messageId => get().deleteMessages([messageId]),
+
+    deleteMessages: async ids => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      const chatId = get().activeChatId;
+      if (!chatId || !belongsToSession(accountId, version)) return false;
+      const selected = get().messages.filter(m => ids.includes(m.id));
+      if (selected.some(m => m.delivery_status === 'sending')) {
+        set({ error: 'Дождитесь завершения отправки сообщения.' });
+        return false;
+      }
+      const pendingIds = new Set(selected.filter(m => m.delivery_status).map(m => m.id));
+      const confirmedIds = selected.filter(m => !m.delivery_status).map(m => m.id);
+      if (confirmedIds.length) {
+        const { data, error } = await supabase.from('messages').delete().in('id', confirmedIds).select('id');
+        if (!belongsToSession(accountId, version)) return false;
+        const removed = new Set((data || []).map(row => row.id));
+        historyRequests[chatId] = (historyRequests[chatId] || 0) + 1;
+        updateHistory(chatId, messages => messages.filter(m => !removed.has(m.id)));
+        scheduleRefresh();
+        if (error || removed.size !== confirmedIds.length) {
+          if (get().activeChatId === chatId) set({ error: 'Не удалось удалить все выбранные сообщения.' });
+          return false;
+        }
+      }
+      saveOutbox(get().outbox.filter(m => !pendingIds.has(m.id)));
+      return true;
+    },
+
+    loadReadState: async chatId => {
+      const request = ++readRequest;
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return;
+      const { data, error } = await supabase.from('chat_members').select('last_read_at')
+        .eq('chat_id', chatId).neq('user_id', accountId || '');
+      if (error || request !== readRequest || !belongsToSession(accountId, version) || get().activeChatId !== chatId) return;
+      const dates = (data || []).map(row => Date.parse(row.last_read_at)).filter(Number.isFinite);
+      set({ othersReadAt: dates.length ? new Date(Math.min(...dates)).toISOString() : null });
+    },
+
+    loadReactions: async chatId => {
+      const request = (reactionRequests[chatId] || 0) + 1;
+      reactionRequests[chatId] = request;
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return;
+      const { data, error } = await supabase.rpc('get_chat_reactions', { p_chat_id: chatId });
+      if (error || !data || reactionRequests[chatId] !== request || !belongsToSession(accountId, version)) return;
+      const byMessage = new Map<string, NonNullable<Message['reactions']>>();
+      for (const row of data as { message_id: string; emoji: string; count: number; reacted_by_me: boolean }[]) {
+        const reactions = byMessage.get(row.message_id) || [];
+        reactions.push({ emoji: row.emoji, count: Number(row.count), reacted_by_me: row.reacted_by_me });
+        byMessage.set(row.message_id, reactions);
+      }
+      updateHistory(chatId, messages => messages.map(m => ({ ...m, reactions: byMessage.get(m.id) || [] })));
+    },
+
+    toggleReaction: async (messageId, emoji) => {
+      const message = get().messages.find(m => m.id === messageId && !m.delivery_status);
+      if (!message) return;
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return;
+      const { data, error } = await supabase.rpc('toggle_reaction', { p_message_id: messageId, p_emoji: emoji });
+      if (!belongsToSession(accountId, version)) return;
+      if (error || !data?.success) {
+        if (get().activeChatId === message.chat_id) set({ error: 'Не удалось изменить реакцию.' });
+      }
+      void get().loadReactions(message.chat_id);
+    },
+
+    setPinnedMessage: async (chatId, messageId) => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return false;
+      const { data, error } = await supabase.rpc('set_pinned_message', { p_chat_id: chatId, p_message_id: messageId });
+      if (!belongsToSession(accountId, version)) return false;
+      if (error || !data?.success) {
+        if (get().activeChatId === chatId) set({ error: 'Не удалось изменить закреплённое сообщение.' });
+        return false;
+      }
+      set(state => ({ chats: state.chats.map(c => c.id === chatId ? { ...c, pinned_message_id: messageId } : c) }));
+      scheduleRefresh(false);
+      return true;
+    },
+
+    createDirectChat: async targetUser => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return null;
+      const { data: chatId, error } = await supabase.rpc('create_or_get_direct_chat', { p_target_user_id: targetUser.id });
+      if (error || !chatId) throw new Error(error?.message || 'Не удалось создать диалог');
+      if (!belongsToSession(accountId, version)) return null;
+      const now = new Date().toISOString();
+      chatRequest++;
+      set(state => ({ chats: state.chats.some(c => c.id === chatId) ? state.chats : [
+        { id: chatId, type: 'direct', created_by: accountId, other_user: targetUser, created_at: now, updated_at: now }, ...state.chats,
+      ] }));
+      get().setActiveChatId(chatId);
+      get().subscribeToRealtime();
+      scheduleRefresh();
+      return chatId;
+    },
+
+    createGroupChat: async (title, memberIds) => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return null;
+      const { data: chat, error } = await supabase.from('chats')
+        .insert({ type: 'group', title: title.trim(), created_by: accountId, is_private: true }).select().single();
+      if (error) throw new Error(error.message);
+      if (!belongsToSession(accountId, version)) return null;
+      const { error: membersError } = await supabase.from('chat_members').insert([
+        { chat_id: chat.id, user_id: accountId, role: 'owner' },
+        ...memberIds.map(id => ({ chat_id: chat.id, user_id: id, role: 'member' })),
+      ]);
+      if (membersError) {
+        await supabase.from('chats').delete().eq('id', chat.id);
+        throw new Error(membersError.message);
+      }
+      if (!belongsToSession(accountId, version)) return null;
+      chatRequest++;
+      set(state => ({ chats: [chat, ...state.chats] }));
+      get().setActiveChatId(chat.id);
+      get().subscribeToRealtime();
+      scheduleRefresh();
+      return chat.id;
+    },
+
+    broadcastAnnouncement: async text => {
+      const { error } = await supabase.rpc('broadcast_god_announcement', { announcement_text: text });
+      if (error) return { success: false, error: error.message };
+      scheduleRefresh();
+      return { success: true };
+    },
+
+    subscribeToRealtime: () => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return;
+      const ids = get().chats.map(c => c.id).sort();
+      const signature = accountId + ':' + ids.join(',');
+      if (channelSignature === signature) return;
+      const previous = get().realtimeSubscription;
+      channelSignature = signature;
+      const channel = supabase.channel('vozduxan_sync_' + crypto.randomUUID());
+      const current = () => belongsToSession(accountId, version) && get().realtimeSubscription === channel;
+      channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_members', filter: 'user_id=eq.' + accountId }, () => {
+        if (current()) scheduleRefresh();
+      });
+      channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chats' }, () => {
+        if (current()) scheduleRefresh(false);
+      });
+      channel.on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'chat_members' }, () => {
+        if (current()) scheduleRefresh();
+      });
+      channel.on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'chats' }, () => {
+        if (current()) scheduleRefresh();
+      });
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, () => {
+        const chatId = get().activeChatId;
+        if (current() && chatId) void get().loadReactions(chatId);
+      });
+      for (const chatId of ids) {
+        channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'chat_id=eq.' + chatId }, payload => {
+          if (!current()) return;
+          const message = payload.new as Message;
+          if (!live(message)) return;
+          const existing = get().history[chatId]?.some(m => m.id === message.id);
+          const chat = get().chats.find(c => c.id === chatId);
+          const sender = message.sender_id === accountId ? useAuthStore.getState().profile : chat?.other_user;
+          historyRequests[chatId] = (historyRequests[chatId] || 0) + 1;
+          confirmMessage({ ...message, sender: sender?.id === message.sender_id ? sender : undefined });
+          if (!existing) notify(message);
+          scheduleRefresh();
+        });
+        channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: 'chat_id=eq.' + chatId }, () => {
+          if (current()) {
+            historyRequests[chatId] = (historyRequests[chatId] || 0) + 1;
+            scheduleRefresh();
+          }
+        });
+        channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_members', filter: 'chat_id=eq.' + chatId }, () => {
+          if (!current()) return;
+          if (get().activeChatId === chatId) void get().loadReadState(chatId);
+          scheduleRefresh(false);
         });
       }
-
-      // Sort chats by most recent message or update timestamp
-      loadedChats.sort((a, b) => {
-        const timeA = new Date(a.last_message?.created_at || a.updated_at).getTime();
-        const timeB = new Date(b.last_message?.created_at || b.updated_at).getTime();
-        return timeB - timeA;
-      });
-
-      set({ chats: loadedChats });
-
-      get().subscribeToRealtime();
-
-      // Automatically select first chat if none is active on desktop
-      if (!get().activeChatId && loadedChats.length > 0 && window.innerWidth >= 768) {
-        get().setActiveChatId(loadedChats[0].id);
-      }
-    } catch (err) {
-      console.error('Error fetching chats:', err);
-      set({ chats: [] });
-    } finally {
-      set({ isLoadingChats: false });
-    }
-  },
-
-  fetchMessages: async (chatId: string) => {
-    if (!isSupabaseConfigured() || !chatId) {
-      set({ messages: [], isLoadingMessages: false });
-      return;
-    }
-
-    set({ isLoadingMessages: true });
-    try {
-      const nowIso = new Date().toISOString();
-
-      // Auto-deletion TTL: Only load messages whose 14-day lifetime has not expired
-      let { data, error } = await supabase
-        .from('messages')
-        .select(`
-          *,
-          sender:profiles!messages_sender_id_fkey(*),
-          reply_to:messages!messages_reply_to_id_fkey(id, content, media_type, sender:profiles!messages_sender_id_fkey(*))
-        `)
-        .eq('chat_id', chatId)
-        .gt('expires_at', nowIso)
-        .order('created_at', { ascending: true });
-
-      // Fall back to a plain query when features_patch.sql has not been applied yet
-      if (error) {
-        console.warn('Reply join failed, using plain query:', error.message);
-        ({ data, error } = await supabase
-          .from('messages')
-          .select('*, sender:profiles(*)')
-          .eq('chat_id', chatId)
-          .gt('expires_at', nowIso)
-          .order('created_at', { ascending: true }));
-      }
-
-      if (error) throw error;
-      set({ messages: data || [] });
-    } catch (err) {
-      console.error('Error fetching messages:', err);
-      set({ messages: [] });
-    } finally {
-      set({ isLoadingMessages: false });
-    }
-  },
-
-  markChatRead: async (chatId: string) => {
-    try {
-      await supabase.rpc('mark_chat_read', { p_chat_id: chatId });
-      set((state) => ({
-        chats: state.chats.map((c) => (c.id === chatId ? { ...c, unread_count: 0 } : c)),
-      }));
-    } catch (err) {
-      console.error('markChatRead failed:', err);
-    }
-  },
-
-  sendMessage: async (
-    chatId: string,
-    content: string,
-    mediaUrl?: string,
-    mediaType?: string,
-    replyToId?: string | null
-  ) => {
-    const authStore = useAuthStore.getState();
-    const currentUser = authStore.user;
-    const currentProfile = authStore.profile;
-
-    if (!currentUser || !isSupabaseConfigured()) return;
-
-    // 14 days auto-deletion TTL expiration
-    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
-
-    const replyTarget = replyToId
-      ? get().messages.find((m) => m.id === replyToId)
-      : null;
-
-    const optimisticMessage: Message = {
-      id: `temp-${Date.now()}`,
-      chat_id: chatId,
-      sender_id: currentUser.id,
-      content: content.trim() || null,
-      media_url: mediaUrl || null,
-      media_type: mediaType || null,
-      is_system: false,
-      created_at: new Date().toISOString(),
-      expires_at: expiresAt,
-      is_read: false,
-      reply_to_id: replyToId || null,
-      reply_to: replyTarget
-        ? {
-            id: replyTarget.id,
-            content: replyTarget.content,
-            media_type: replyTarget.media_type,
-            sender: replyTarget.sender,
-          }
-        : null,
-      sender: currentProfile || undefined,
-    };
-
-    // Instant optimistic update
-    set((state) => ({
-      messages: [...state.messages, optimisticMessage],
-      chats: state.chats.map((c) =>
-        c.id === chatId
-          ? { ...c, last_message: optimisticMessage, updated_at: optimisticMessage.created_at }
-          : c
-      ),
-    }));
-
-    try {
-      const basePayload = {
-        chat_id: chatId,
-        sender_id: currentUser.id,
-        content: content.trim() || null,
-        media_url: mediaUrl || null,
-        media_type: mediaType || null,
-        expires_at: expiresAt,
-      };
-
-      let { data, error } = await supabase
-        .from('messages')
-        .insert({ ...basePayload, reply_to_id: replyToId || null })
-        .select('*, sender:profiles(*)')
-        .single();
-
-      // Reply support needs features_patch.sql; keep messages flowing without it.
-      if (error && replyToId && /reply_to_id|schema cache/i.test(error.message)) {
-        console.warn('reply_to_id column missing — applying features_patch.sql is required');
-        ({ data, error } = await supabase
-          .from('messages')
-          .insert(basePayload)
-          .select('*, sender:profiles(*)')
-          .single());
-      }
-
-      if (error) throw error;
-
-      // Replace optimistic placeholder with confirmed record
-      set((state) => ({
-        messages: state.messages.map((m) => (m.id === optimisticMessage.id ? data : m)),
-      }));
-
-      await supabase
-        .from('chats')
-        .update({ updated_at: new Date().toISOString() })
-        .eq('id', chatId);
-
-      get().markChatRead(chatId);
-    } catch (err) {
-      console.error('Failed to send message:', err);
-      // Remove optimistic message if insert failed
-      set((state) => ({
-        messages: state.messages.filter((m) => m.id !== optimisticMessage.id),
-      }));
-    }
-  },
-
-  editMessage: async (messageId: string, newContent: string) => {
-    set((state) => ({
-      messages: state.messages.map((m) =>
-        m.id === messageId ? { ...m, content: newContent } : m
-      ),
-    }));
-
-    if (!isSupabaseConfigured()) return;
-
-    try {
-      await supabase.from('messages').update({ content: newContent }).eq('id', messageId);
-    } catch (err) {
-      console.error('Failed to edit message:', err);
-    }
-  },
-
-  deleteMessage: async (messageId: string) => {
-    set((state) => ({
-      messages: state.messages.filter((m) => m.id !== messageId),
-    }));
-
-    if (!isSupabaseConfigured()) return;
-
-    try {
-      await supabase.from('messages').delete().eq('id', messageId);
-    } catch (err) {
-      console.error('Failed to delete message:', err);
-    }
-  },
-
-  deleteMessages: async (messageIds: string[]) => {
-    if (!messageIds || messageIds.length === 0) return;
-    const idSet = new Set(messageIds);
-    set((state) => ({
-      messages: state.messages.filter((m) => !idSet.has(m.id)),
-    }));
-
-    if (!isSupabaseConfigured()) return;
-
-    try {
-      await supabase.from('messages').delete().in('id', messageIds);
-    } catch (err) {
-      console.error('Failed to delete messages batch:', err);
-    }
-  },
-
-  loadReadState: async (chatId: string) => {
-    const myId = useAuthStore.getState().user?.id;
-    const { data } = await supabase
-      .from('chat_members')
-      .select('last_read_at')
-      .eq('chat_id', chatId)
-      .neq('user_id', myId || '');
-
-    if (!data || data.length === 0) {
-      set({ othersReadAt: null });
-      return;
-    }
-    // A message counts as read only when every other member has read past it
-    const earliest = data
-      .map((r) => new Date(r.last_read_at).getTime())
-      .reduce((a, b) => Math.min(a, b));
-    set({ othersReadAt: new Date(earliest).toISOString() });
-  },
-
-  loadReactions: async (chatId: string) => {
-    const { data, error } = await supabase.rpc('get_chat_reactions', { p_chat_id: chatId });
-    if (error || !data) return;
-
-    const byMessage = new Map<string, { emoji: string; count: number; reacted_by_me: boolean }[]>();
-    for (const row of data as { message_id: string; emoji: string; count: number; reacted_by_me: boolean }[]) {
-      const list = byMessage.get(row.message_id) || [];
-      list.push({ emoji: row.emoji, count: Number(row.count), reacted_by_me: row.reacted_by_me });
-      byMessage.set(row.message_id, list);
-    }
-
-    set((state) => ({
-      messages: state.messages.map((m) => ({ ...m, reactions: byMessage.get(m.id) || [] })),
-    }));
-  },
-
-  toggleReaction: async (messageId: string, emoji: string) => {
-    // Optimistic update so the chip responds instantly
-    set((state) => ({
-      messages: state.messages.map((m) => {
-        if (m.id !== messageId) return m;
-        const list = [...(m.reactions || [])];
-        const idx = list.findIndex((r) => r.emoji === emoji);
-        if (idx === -1) {
-          list.push({ emoji, count: 1, reacted_by_me: true });
-        } else if (list[idx].reacted_by_me) {
-          if (list[idx].count <= 1) list.splice(idx, 1);
-          else list[idx] = { ...list[idx], count: list[idx].count - 1, reacted_by_me: false };
-        } else {
-          list[idx] = { ...list[idx], count: list[idx].count + 1, reacted_by_me: true };
-        }
-        return { ...m, reactions: list };
-      }),
-    }));
-
-    const { data, error } = await supabase.rpc('toggle_reaction', {
-      p_message_id: messageId,
-      p_emoji: emoji,
-    });
-
-    if (error || !data?.success) {
-      console.error('toggleReaction:', error?.message || data?.error);
-      const chatId = get().activeChatId;
-      if (chatId) get().loadReactions(chatId);
-    }
-  },
-
-  setPinnedMessage: async (chatId: string, messageId: string | null) => {
-    const { data, error } = await supabase.rpc('set_pinned_message', {
-      p_chat_id: chatId,
-      p_message_id: messageId,
-    });
-
-    if (error || !data?.success) {
-      console.error('setPinnedMessage:', error?.message || data?.error);
-      return false;
-    }
-
-    set((state) => ({
-      chats: state.chats.map((c) =>
-        c.id === chatId ? { ...c, pinned_message_id: messageId } : c
-      ),
-    }));
-    return true;
-  },
-
-  createDirectChat: async (targetUser: Profile) => {
-    const authStore = useAuthStore.getState();
-    const currentUserId = authStore.user?.id;
-
-    if (!isSupabaseConfigured() || !currentUserId) {
-      throw new Error('Supabase не настроен или пользователь не авторизован');
-    }
-
-    try {
-      let chatId: string | null = null;
-
-      // 1. Попытка создания/получения через быстрый атомарный RPC
-      const { data: rpcChatId, error: rpcErr } = await supabase.rpc('create_or_get_direct_chat', {
-        p_target_user_id: targetUser.id,
-      });
-
-      if (!rpcErr && rpcChatId) {
-        chatId = rpcChatId;
-      } else {
-        if (rpcErr) {
-          console.warn('RPC create_or_get_direct_chat error/missing, using client fallback:', rpcErr.message);
-        }
-
-        // 2. Клиентский fallback без рекурсивных джойнов
-        const { data: myMemberships } = await supabase
-          .from('chat_members')
-          .select('chat_id')
-          .eq('user_id', currentUserId);
-
-        if (myMemberships && myMemberships.length > 0) {
-          const myChatIds = myMemberships.map((m) => m.chat_id);
-
-          const { data: theirMemberships } = await supabase
-            .from('chat_members')
-            .select('chat_id')
-            .in('chat_id', myChatIds)
-            .eq('user_id', targetUser.id);
-
-          if (theirMemberships && theirMemberships.length > 0) {
-            const candidateIds = theirMemberships.map((m) => m.chat_id);
-            const { data: directChat } = await supabase
-              .from('chats')
-              .select('id')
-              .in('id', candidateIds)
-              .eq('type', 'direct')
-              .limit(1)
-              .maybeSingle();
-
-            if (directChat) {
-              chatId = directChat.id;
-            }
+      channel.on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, payload => {
+        if (!current()) return;
+        for (const [chatId, messages] of Object.entries(get().history)) {
+          if (messages.some(m => m.id === payload.old.id)) {
+            historyRequests[chatId] = (historyRequests[chatId] || 0) + 1;
+            updateHistory(chatId, rows => rows.filter(m => m.id !== payload.old.id));
           }
         }
-
-        // Если существующий чат не найден, создаем новый
-        if (!chatId) {
-          const { data: newChat, error: chatErr } = await supabase
-            .from('chats')
-            .insert({ type: 'direct', created_by: currentUserId })
-            .select('id')
-            .single();
-
-          if (chatErr) throw chatErr;
-          chatId = newChat.id;
-
-          const { error: membersErr } = await supabase.from('chat_members').insert([
-            { chat_id: chatId, user_id: currentUserId, role: 'owner' },
-            { chat_id: chatId, user_id: targetUser.id, role: 'member' },
-          ]);
-
-          if (membersErr) throw membersErr;
-        }
-      }
-
-      if (!chatId) throw new Error('Не удалось получить ID диалога');
-
-      // 3. МГНОВЕННОЕ ОПТИМИСТИЧНОЕ ДОБАВЛЕНИЕ ЧАТА В СТЕЙТ
-      // Это исключает задержки и открывает окно чата сразу
-      const existingInState = get().chats.find((c) => c.id === chatId);
-      const chatObject: Chat = existingInState || {
-        id: chatId,
-        type: 'direct',
-        created_by: currentUserId,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        other_user: targetUser,
-        last_message: null,
-        unread_count: 0,
-      };
-
-      set((state) => ({
-        activeChatId: chatId,
-        chats: state.chats.some((c) => c.id === chatId)
-          ? state.chats.map((c) => (c.id === chatId ? { ...c, other_user: targetUser } : c))
-          : [chatObject, ...state.chats],
-      }));
-
-      // Загружаем сообщения
-      await get().fetchMessages(chatId);
-
-      // Фоново обновляем полный список чатов
-      get().fetchChats().catch(console.error);
-
-      return chatId;
-    } catch (err) {
-      console.error('Error creating direct chat:', err);
-      throw err;
-    }
-  },
-
-  createGroupChat: async (title: string, memberIds: string[]) => {
-    const authStore = useAuthStore.getState();
-    const currentUserId = authStore.user?.id;
-
-    if (!isSupabaseConfigured() || !currentUserId) return null;
-
-    try {
-      const { data: newChat, error: chatErr } = await supabase
-        .from('chats')
-        .insert({ type: 'group', title: title.trim(), created_by: currentUserId, is_private: true })
-        .select()
-        .single();
-
-      if (chatErr) throw chatErr;
-
-      const membersToInsert = [
-        { chat_id: newChat.id, user_id: currentUserId, role: 'owner' as const },
-        ...memberIds.map((uid) => ({ chat_id: newChat.id, user_id: uid, role: 'member' as const })),
-      ];
-
-      await supabase.from('chat_members').insert(membersToInsert);
-
-      const groupChatObj: Chat = {
-        id: newChat.id,
-        type: 'group',
-        title: title.trim(),
-        created_by: currentUserId,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        last_message: null,
-        unread_count: 0,
-      };
-
-      set((state) => ({
-        activeChatId: newChat.id,
-        chats: [groupChatObj, ...state.chats],
-      }));
-
-      await get().fetchMessages(newChat.id);
-      get().fetchChats().catch(console.error);
-      return newChat.id;
-    } catch (err) {
-      console.error('Error creating group chat:', err);
-      return null;
-    }
-  },
-
-  broadcastAnnouncement: async (text: string) => {
-    if (!isSupabaseConfigured()) {
-      return { success: false, error: 'База данных не подключена' };
-    }
-
-    try {
-      const { error } = await supabase.rpc('broadcast_god_announcement', {
-        announcement_text: text,
+        scheduleRefresh();
       });
-
-      if (error) throw error;
-
-      await get().fetchChats();
-      if (get().activeChatId) {
-        await get().fetchMessages(get().activeChatId!);
-      }
-      return { success: true };
-    } catch (err: unknown) {
-      return {
-        success: false,
-        error: err instanceof Error ? err.message : 'Ошибка отправки анонса',
-      };
-    }
-  },
-
-  subscribeToRealtime: () => {
-    if (!isSupabaseConfigured()) return;
-
-    const chatIds = get().chats.map((c) => c.id);
-    if (chatIds.length === 0) {
-      get().unsubscribeFromRealtime();
-      return;
-    }
-
-    const signature = chatIds.join(',');
-    if (subscribedChatSignature === signature) return;
-
-    get().unsubscribeFromRealtime();
-
-    // One channel per chat the user actually belongs to. A single unfiltered
-    // table subscription relied on Realtime honouring RLS and pulled every
-    // message event into the client.
-    const channel = supabase.channel('vozduxan_sidebar_stream');
-
-    for (const chatId of chatIds) {
-      channel.on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `chat_id=eq.${chatId}` },
-        async (payload) => {
-          const newMsg = payload.new as Message;
-          if (!get().chats.some((c) => c.id === newMsg.chat_id)) return;
-
-          const { data: senderProfile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', newMsg.sender_id)
-            .maybeSingle();
-
-          const populatedMsg: Message = {
-            ...newMsg,
-            sender: senderProfile || undefined,
-          };
-
-          set((state) => ({
-            chats: state.chats.map((c) =>
-              c.id === newMsg.chat_id
-                ? { ...c, last_message: populatedMsg, updated_at: populatedMsg.created_at }
-                : c
-            ),
-          }));
+      set({ realtimeSubscription: channel });
+      if (previous) void supabase.removeChannel(previous);
+      channel.subscribe(status => {
+        if (!current()) return;
+        if (status === 'SUBSCRIBED') {
+          set({ connection: 'online' });
+          resume();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          set({ connection: navigator.onLine ? 'connecting' : 'offline' });
         }
-      );
-    }
-
-    channel.subscribe();
-    subscribedChatSignature = signature;
-    set({ realtimeSubscription: channel });
-  },
-
-  unsubscribeFromRealtime: () => {
-    const { realtimeSubscription } = get();
-    if (realtimeSubscription) {
-      supabase.removeChannel(realtimeSubscription);
-      subscribedChatSignature = '';
-      set({ realtimeSubscription: null });
-    }
-  },
-
-  subscribeToChatMessages: (chatId: string) => {
-    if (!isSupabaseConfigured() || !chatId) return;
-
-    // Перед подпиской на новый чат отписываемся от предыдущего канала:
-    const currentChannel = get().activeChatChannel;
-    if (currentChannel) {
-      supabase.removeChannel(currentChannel);
-      set({ activeChatChannel: null });
-    }
-
-    const channelName = `chat_room_${chatId}_${Date.now()}`;
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `chat_id=eq.${chatId}`,
-        },
-        async (payload) => {
-          const newMsg = payload.new as Message;
-          if (newMsg.chat_id !== chatId) return;
-
-          const { data: senderProfile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', newMsg.sender_id)
-            .maybeSingle();
-
-          const populatedMsg: Message = {
-            ...newMsg,
-            sender: senderProfile || undefined,
-          };
-
-          get().addRealtimeMessage(populatedMsg);
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'DELETE',
-          schema: 'public',
-          table: 'messages',
-          filter: `chat_id=eq.${chatId}`,
-        },
-        (payload) => {
-          get().removeRealtimeMessage(payload.old.id);
-        }
-      )
-      .subscribe();
-
-    set({ activeChatChannel: channel });
-  },
-
-  unsubscribeFromChatMessages: () => {
-    const currentChannel = get().activeChatChannel;
-    if (currentChannel) {
-      supabase.removeChannel(currentChannel);
-      set({ activeChatChannel: null });
-    }
-  },
-
-  addRealtimeMessage: (newMsg: Message) => {
-    set((state) => {
-      // Исключаем дублирование: если такое сообщение уже есть в стейте
-      if (state.messages.some((m) => m.id === newMsg.id)) {
-        return state;
-      }
-
-      // Проверяем, не заменяет ли это оптимистичное сообщение
-      const optimisticIndex = state.messages.findIndex(
-        (m) =>
-          m.id.startsWith('temp-') &&
-          m.sender_id === newMsg.sender_id &&
-          m.chat_id === newMsg.chat_id &&
-          (m.content === newMsg.content || m.media_url === newMsg.media_url)
-      );
-
-      let nextMessages = [...state.messages];
-      if (optimisticIndex !== -1) {
-        nextMessages[optimisticIndex] = newMsg;
-      } else {
-        nextMessages.push(newMsg);
-      }
-
-      return {
-        messages: nextMessages,
-        chats: state.chats.map((c) =>
-          c.id === newMsg.chat_id
-            ? { ...c, last_message: newMsg, updated_at: newMsg.created_at }
-            : c
-        ),
-      };
-    });
-  },
-
-  removeRealtimeMessage: (messageId: string) => {
-    set((state) => ({
-      messages: state.messages.filter((m) => m.id !== messageId),
-    }));
-  },
-
-  updateRealtimeMessage: (message: Message) => {
-    set((state) => ({
-      messages: state.messages.map((m) => (m.id === message.id ? { ...m, ...message } : m)),
-    }));
-  },
-}));
+      });
+    },
+  };
+});
