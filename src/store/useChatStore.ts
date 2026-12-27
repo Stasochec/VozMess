@@ -18,6 +18,9 @@ const live = (message: Message) => Date.parse(message.expires_at) > Date.now();
 const errorText = (error: unknown) =>
   typeof error === 'object' && error && 'message' in error ? String(error.message) : String(error);
 
+export const canPostInChat = (chat: Chat | undefined) => Boolean(chat &&
+  (chat.type !== 'channel' || chat.my_role === 'owner' || chat.my_role === 'admin'));
+
 interface ChatState {
   accountId: string | null;
   chats: Chat[];
@@ -58,7 +61,7 @@ interface ChatState {
   loadReadState: (chatId: string) => Promise<void>;
   createDirectChat: (targetUser: Profile) => Promise<string | null>;
   openSavedChat: () => Promise<string | null>;
-  createGroupChat: (title: string, memberIds: string[]) => Promise<string | null>;
+  createGroupChat: (title: string, memberIds: string[], kind?: 'group' | 'channel', requestId?: string) => Promise<string | null>;
   broadcastAnnouncement: (text: string) => Promise<{ success: boolean; error?: string }>;
   subscribeToRealtime: () => void;
 }
@@ -179,10 +182,21 @@ export const useChatStore = create<ChatState>((set, get) => {
     if ('Notification' in window && Notification.permission === 'granted') {
       const chat = get().chats.find(c => c.id === message.chat_id);
       try {
-        new Notification(chat?.other_user?.display_name || chat?.title || 'Vozduxan', {
-          body: message.content || 'Новое вложение',
-          icon: chat?.other_user?.avatar_url || chat?.avatar_url || undefined,
+        const preview = settings.notificationPreview !== false;
+        const notificationAccount = get().accountId;
+        const notification = new Notification(preview ? chat?.other_user?.display_name || chat?.title || 'Vozduxan' : 'Vozduxan', {
+          body: preview ? message.content || message.media_name || 'Новое вложение' : 'Новое сообщение',
+          icon: preview ? chat?.other_user?.avatar_url || chat?.avatar_url || undefined : undefined,
+          tag: 'vozduxan-' + message.chat_id,
         });
+        notification.onclick = () => {
+          if (notificationAccount && get().accountId === notificationAccount && get().chats.some(c => c.id === message.chat_id)) {
+            get().setActiveFilter(get().chatPreferences[message.chat_id]?.archived_at ? 'archived' : 'all');
+            get().setActiveChatId(message.chat_id);
+            window.focus();
+          }
+          notification.close();
+        };
       } catch {
         // Some mobile browsers only support notifications through a service worker.
       }
@@ -395,7 +409,7 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     sendMessage: (chatId, content, mediaUrl, mediaType, replyToId, attachment) => {
       const accountId = get().accountId;
-      if (!belongsToSession(accountId) || !get().chats.some(c => c.id === chatId) || (!content.trim() && !mediaUrl)) return false;
+      if (!belongsToSession(accountId) || !canPostInChat(get().chats.find(c => c.id === chatId)) || (!content.trim() && !mediaUrl)) return false;
       const reply = (get().history[chatId] || []).find(m => m.id === replyToId);
       const message: Message = {
         id: crypto.randomUUID(), chat_id: chatId, sender_id: accountId!,
@@ -573,7 +587,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (!belongsToSession(accountId, version)) return null;
       const now = new Date().toISOString();
       chatRequest++;
-      set(state => ({ chats: state.chats.some(c => c.id === chatId) ? state.chats : [
+      set(state => ({ activeFilter: state.chatPreferences[chatId]?.archived_at ? 'archived' : 'all', chats: state.chats.some(c => c.id === chatId) ? state.chats : [
         { id: chatId, type: 'direct', created_by: accountId, other_user: targetUser, created_at: now, updated_at: now }, ...state.chats,
       ] }));
       get().setActiveChatId(chatId);
@@ -607,29 +621,24 @@ export const useChatStore = create<ChatState>((set, get) => {
       return chatId;
     },
 
-    createGroupChat: async (title, memberIds) => {
+    createGroupChat: async (title, memberIds, kind = 'group', requestId = crypto.randomUUID()) => {
       const accountId = get().accountId;
       const version = sessionVersion;
       if (!belongsToSession(accountId, version)) return null;
-      const { data: chat, error } = await supabase.from('chats')
-        .insert({ type: 'group', title: title.trim(), created_by: accountId, is_private: true }).select().single();
-      if (error) throw new Error(error.message);
+      const { data: chatId, error } = await supabase.rpc('create_group_or_channel', {
+        p_chat_id: requestId, p_title: title.trim(), p_kind: kind, p_member_ids: memberIds,
+      });
       if (!belongsToSession(accountId, version)) return null;
-      const { error: membersError } = await supabase.from('chat_members').insert([
-        { chat_id: chat.id, user_id: accountId, role: 'owner' },
-        ...memberIds.map(id => ({ chat_id: chat.id, user_id: id, role: 'member' })),
-      ]);
-      if (membersError) {
-        await supabase.from('chats').delete().eq('id', chat.id);
-        throw new Error(membersError.message);
-      }
-      if (!belongsToSession(accountId, version)) return null;
+      if (error || !chatId) throw new Error(error?.message || 'Не удалось создать чат');
+      const now = new Date().toISOString();
+      const chat: Chat = { id: chatId, title: title.trim(), type: kind, created_by: accountId,
+        is_private: true, my_role: 'owner', created_at: now, updated_at: now };
       chatRequest++;
-      set(state => ({ chats: [chat, ...state.chats] }));
-      get().setActiveChatId(chat.id);
+      set(state => ({ activeFilter: 'all', chats: state.chats.some(c => c.id === chatId) ? state.chats : [chat, ...state.chats] }));
+      get().setActiveChatId(chatId);
       get().subscribeToRealtime();
       scheduleRefresh();
-      return chat.id;
+      return chatId;
     },
 
     broadcastAnnouncement: async text => {
@@ -652,6 +661,9 @@ export const useChatStore = create<ChatState>((set, get) => {
       const current = () => belongsToSession(accountId, version) && get().realtimeSubscription === channel;
       channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_members', filter: 'user_id=eq.' + accountId }, () => {
         if (current()) scheduleRefresh();
+      });
+      channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_members', filter: 'user_id=eq.' + accountId }, () => {
+        if (current()) scheduleRefresh(false);
       });
       channel.on('postgres_changes', { event: '*', schema: 'public', table: 'chat_preferences', filter: 'user_id=eq.' + accountId }, () => {
         if (current()) scheduleRefresh(false);

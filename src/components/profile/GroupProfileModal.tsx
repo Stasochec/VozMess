@@ -164,12 +164,12 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
   }, [isOpen, chat?.id]);
 
   if (!isOpen || !chat) return null;
+  const isChannel = chat.type === 'channel';
 
   const isGod =
     currentProfile?.role === 'owner';
   const currentMember = members.find((m) => m.profile.id === currentAuthUser?.id);
-  const isOwner =
-    currentMember?.role === 'owner' || chat.created_by === currentAuthUser?.id || isGod;
+  const isOwner = currentMember?.role === 'owner' || chat.created_by === currentAuthUser?.id || (!isChannel && isGod);
   const isAdmin = isOwner || currentMember?.role === 'admin';
 
   // Strict God check
@@ -243,7 +243,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Группа: ${chat.title || 'Vozduxan'}`,
+          title: `${isChannel ? 'Канал' : 'Группа'}: ${chat.title || 'Vozduxan'}`,
           text: `Присоединяйтесь к беседе «${chat.title}» в мессенджере Vozduxan:`,
           url: inviteLink,
         });
@@ -354,14 +354,16 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
   const handleLeaveGroup = async () => {
     if (!currentAuthUser) return;
-    if (!window.confirm('Вы уверены, что хотите покинуть эту группу?')) return;
+    if (isChannel && isOwner) return;
+    if (!window.confirm(isChannel ? 'Выйти из канала?' : 'Покинуть группу?')) return;
 
     try {
-      await supabase
+      const { error } = await supabase
         .from('chat_members')
         .delete()
         .eq('chat_id', chat.id)
         .eq('user_id', currentAuthUser.id);
+      if (error) throw error;
 
       setActiveChatId(null);
       await fetchChats();
@@ -375,7 +377,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
     if (!isOwner) return;
     if (
       !window.confirm(
-        'ВНИМАНИЕ! Вы собираетесь навсегда удалить эту группу, все сообщения и медиафайлы. Это действие необратимо. Продолжить?'
+        `Навсегда удалить ${isChannel ? 'канал' : 'группу'}, все сообщения и медиафайлы?`
       )
     ) {
       return;
@@ -417,7 +419,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
         title: editTitle.trim(),
         avatar_url: editAvatarUrl.trim() || null,
         description: editDescription.trim(),
-        is_private: editIsPrivate,
+        is_private: isChannel || editIsPrivate,
         updated_at: new Date().toISOString(),
       };
 
@@ -482,7 +484,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
             ) : null}
 
             <h3 className="font-extrabold text-sm sm:text-base text-white flex items-center gap-2">
-              <span>{isEditingSettings ? 'Настройки группы' : 'Информация о группе'}</span>
+              <span>{isEditingSettings ? (isChannel ? 'Настройки канала' : 'Настройки группы') : (isChannel ? 'Информация о канале' : 'Информация о группе')}</span>
               {!isEditingSettings && (
                 <span
                   className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${
@@ -549,7 +551,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   <Users className="w-3.5 h-3.5" />
                   <span>
                     {visibleMembers.length}{' '}
-                    {visibleMembers.length === 1 ? 'участник' : 'участников'}
+                    {isChannel ? (visibleMembers.length === 1 ? 'подписчик' : 'подписчиков') : (visibleMembers.length === 1 ? 'участник' : 'участников')}
                   </span>
                 </span>
                 <span>•</span>
@@ -561,13 +563,13 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
               {/* Action Buttons Bar */}
               <div className="mt-5 w-full flex gap-2">
-                <button
+                {isAdmin && <button
                   onClick={() => setIsAddingMember((prev) => !prev)}
                   className="flex-1 py-2.5 bg-[#FF7A00] hover:bg-[#E66E00] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>Добавить</span>
-                </button>
+                </button>}
 
                 {isAdmin && (
                   <button
@@ -580,20 +582,20 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   </button>
                 )}
 
-                <button
+                {!(isChannel && isOwner) && <button
                   onClick={handleLeaveGroup}
                   className="px-3.5 py-2.5 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
-                  title="Покинуть группу"
+                  title={isChannel ? 'Покинуть канал' : 'Покинуть группу'}
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Выйти</span>
-                </button>
+                </button>}
               </div>
             </div>
 
             {/* ADD MEMBER FORM (INLINE DRAWER) */}
             <AnimatePresence>
-              {isAddingMember && (
+              {isAddingMember && isAdmin && (
                 <motion.div
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
@@ -684,7 +686,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                 </div>
 
                 <div className="text-xs font-mono text-zinc-300 truncate bg-[#121218] px-3 py-2 rounded-xl border border-zinc-800">
-                  {inviteLink || "Ссылка доступна администраторам группы"}
+                  {inviteLink || 'Ссылка доступна администраторам'}
                 </div>
                 {isAdmin && (
                   <div className="flex flex-wrap gap-2">
@@ -693,7 +695,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   </div>
                 )}
                 {inviteError && <p role="alert" className="text-xs text-rose-400">{inviteError}</p>}
-                <p className="text-[11px] text-zinc-500">По действующей ссылке можно вступить в группу. Замена ссылки аннулирует предыдущую.</p>
+                <p className="text-[11px] text-zinc-500">По действующей ссылке можно {isChannel ? 'подписаться на канал' : 'вступить в группу'}. Замена ссылки аннулирует предыдущую.</p>
               </div>
             </div>
 
@@ -701,7 +703,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
             <div className="p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                  Участники ({visibleMembers.length})
+                  {isChannel ? 'Подписчики' : 'Участники'} ({visibleMembers.length})
                 </h4>
               </div>
 
@@ -944,7 +946,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
 
             {/* Group Title */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-zinc-200">Название группы:</label>
+              <label className="block text-xs font-bold text-zinc-200">{isChannel ? 'Название канала' : 'Название группы'}</label>
               <input
                 type="text"
                 required
@@ -958,7 +960,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
             {/* Description */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-zinc-200">Описание группы:</label>
+                <label className="block text-xs font-bold text-zinc-200">{isChannel ? 'Описание канала' : 'Описание группы'}</label>
                 <span className="text-[10px] text-zinc-500">{editDescription.length} / 255</span>
               </div>
               <textarea
@@ -972,7 +974,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
             </div>
 
             {/* Group Type (Public vs Private) */}
-            <div className="space-y-2">
+            {!isChannel && <div className="space-y-2">
               <label className="block text-xs font-bold text-zinc-200">Тип группы:</label>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
@@ -1015,7 +1017,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                   </p>
                 </button>
               </div>
-            </div>
+            </div>}
 
             {/* Save Button */}
             <div className="pt-2">
@@ -1046,9 +1048,9 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                 </span>
                 <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between">
                   <div>
-                    <span className="font-bold text-xs text-rose-200 block">Удалить группу</span>
+                    <span className="font-bold text-xs text-rose-200 block">{isChannel ? 'Удалить канал' : 'Удалить группу'}</span>
                     <span className="text-[10px] text-rose-300/80">
-                      Удалить группу, всех участников и историю навсегда
+                      Удалить чат, всех участников и историю навсегда
                     </span>
                   </div>
                   <button

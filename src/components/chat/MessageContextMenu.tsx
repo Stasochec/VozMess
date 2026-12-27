@@ -111,8 +111,8 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
     onClose();
   };
 
-  const canEdit = isOutgoing && Boolean(message.content);
-  const canDelete = isOutgoing || isOwnerOrMod;
+  const canEdit = Boolean(onEdit) && isOutgoing && Boolean(message.content);
+  const canDelete = Boolean(onDelete) && (isOutgoing || isOwnerOrMod);
 
   return (
     <motion.div
@@ -177,7 +177,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
         {/* 2. CONTEXT MENU CARD */}
         <div className="w-[220px] bg-white dark:bg-[#1E1E26] text-zinc-800 dark:text-zinc-100 rounded-2xl shadow-[0_20px_45px_rgba(0,0,0,0.45)] border border-zinc-200/90 dark:border-zinc-700/80 overflow-hidden py-1.5 font-sans">
           {/* Ответить */}
-          <button
+          {onReply && <button
             type="button"
             onClick={() => {
               onReply?.(message);
@@ -187,7 +187,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
           >
             <CornerUpLeft className="w-4 h-4 text-zinc-500 dark:text-zinc-400 stroke-[2.2]" />
             <span>Ответить</span>
-          </button>
+          </button>}
 
           {/* Изменить (для своих сообщений) */}
           {canEdit && (
@@ -205,7 +205,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
           )}
 
           {/* Закрепить */}
-          <button
+          {onPin && <button
             type="button"
             onClick={() => {
               onPin?.(message);
@@ -215,7 +215,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
           >
             <Pin className="w-4 h-4 text-zinc-500 dark:text-zinc-400 stroke-[2.2]" />
             <span>Закрепить</span>
-          </button>
+          </button>}
 
           {/* Сохранить как... / Копировать */}
           {message.media_url ? (

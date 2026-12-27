@@ -310,3 +310,54 @@ test('fallback for databases without replies still uses the explicit sender rela
   assert.equal(calls.filter(q => q.table === 'messages').at(-1).columns, '*, sender:profiles!messages_sender_id_fkey(*)');
   store.getState().stopSession();
 });
+
+test('chat preferences are scoped to the current account and survive list refreshes', async () => {
+  const { store, handlers, calls } = harness();
+  const preference = { chat_id: 'A', pinned_at: '2026-12-27T00:00:00Z', archived_at: null, muted: true };
+  handlers.chat_preferences = q => ({ data: q.action === 'upsert' ? preference : [preference], error: null });
+  handlers.chat_members = q => ({ data: q.columns.includes('chat_members_chat_id_fkey') ? [{ chats: chat('A'), role: 'member' }] : null, error: null });
+  assert.equal(await store.getState().setChatPreference('A', { muted: true }), true);
+  assert.equal(calls.find(q => q.table === 'chat_preferences').value.user_id, 'me');
+  await store.getState().fetchChats();
+  assert.deepEqual(store.getState().chatPreferences.A, preference);
+  store.getState().stopSession();
+  assert.deepEqual(store.getState().chatPreferences, {});
+});
+
+test('document metadata is retained in the outbox and sent with the original name', async () => {
+  const { store, calls, handlers } = harness();
+  handlers.messages = q => ({ data: { ...row('A', q.value?.id, q.value?.content, 'me'), ...q.value }, error: null });
+  assert.equal(store.getState().sendMessage('A', '', 'A/me/file.pdf', 'file', null, { name: 'Документ.pdf', size: 1234 }), true);
+  await flush();
+  const inserted = calls.find(q => q.table === 'messages' && q.action === 'insert');
+  assert.equal(inserted.value.media_name, 'Документ.pdf');
+  assert.equal(inserted.value.media_size, 1234);
+  assert.equal(store.getState().outbox.length, 0);
+  store.getState().stopSession();
+});
+
+test('channel members can read but only owners and admins queue posts', async () => {
+  const { store, handlers, calls } = harness();
+  store.setState({ chats: [{ ...chat('A'), type: 'channel', my_role: 'member' }] });
+  assert.equal(store.getState().sendMessage('A', 'blocked'), false);
+  assert.equal(store.getState().outbox.length, 0);
+  store.setState({ chats: [{ ...chat('A'), type: 'channel', my_role: 'admin' }] });
+  handlers.messages = q => ({ data: { ...row('A', q.value?.id, q.value?.content, 'me'), ...q.value }, error: null });
+  assert.equal(store.getState().sendMessage('A', 'allowed'), true);
+  await flush();
+  assert.equal(calls.filter(q => q.action === 'insert').length, 1);
+  store.getState().stopSession();
+});
+
+test('channel creation sends one atomic RPC with chosen members and request id', async () => {
+  const { store, handlers, calls } = harness();
+  handlers.create_group_or_channel = args => ({ data: args.p_chat_id, error: null });
+  assert.equal(await store.getState().createGroupChat(' News ', ['friend'], 'channel', 'new-id'), 'new-id');
+  const created = store.getState().chats.find(c => c.id === 'new-id');
+  assert.equal(created.type, 'channel');
+  assert.equal(created.my_role, 'owner');
+  assert.deepEqual(calls.find(q => q.rpc === 'create_group_or_channel').args,
+    { p_chat_id: 'new-id', p_title: 'News', p_kind: 'channel', p_member_ids: ['friend'] });
+  assert.equal(calls.filter(q => q.table === 'chat_members' && q.action === 'insert').length, 0);
+  store.getState().stopSession();
+});

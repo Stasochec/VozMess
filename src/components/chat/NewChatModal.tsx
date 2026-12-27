@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { X, UserPlus, Users, Search } from 'lucide-react';
+import { X, UserPlus, Users, Megaphone } from 'lucide-react';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
@@ -15,10 +15,14 @@ interface NewChatModalProps {
 }
 
 export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onOpenUserProfile }) => {
-  const { createDirectChat, createGroupChat } = useChatStore();
+  const { createDirectChat, createGroupChat, chats } = useChatStore();
   const { profile } = useAuthStore();
 
-  const [tab, setTab] = useState<'direct' | 'group'>('direct');
+  const [tab, setTab] = useState<'direct' | 'group' | 'channel'>('direct');
+  const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
+  const [memberSearch, setMemberSearch] = useState('');
+  const creationRequest = useRef<{ signature: string; id: string } | null>(null);
+  const contacts = [...new Map(chats.filter(chat => chat.other_user).map(chat => [chat.other_user!.id, chat.other_user!])).values()];
   const [usernameQuery, setUsernameQuery] = useState('');
   const [groupTitle, setGroupTitle] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -90,15 +94,17 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!groupTitle.trim() || isStartingChat) return;
+    if (!groupTitle.trim() || isStartingChat || tab === 'direct') return;
     setIsStartingChat(true);
     setErrorMsg(null);
     try {
-      const chatId = await createGroupChat(groupTitle.trim(), []);
+      const signature = JSON.stringify([tab, groupTitle.trim(), [...selectedMembers].sort()]);
+      if (creationRequest.current?.signature !== signature) creationRequest.current = { signature, id: crypto.randomUUID() };
+      const chatId = await createGroupChat(groupTitle.trim(), selectedMembers, tab, creationRequest.current.id);
       if (chatId) onClose();
-      else setErrorMsg("Не удалось создать группу. Попробуйте ещё раз.");
+      else setErrorMsg('Не удалось создать чат. Попробуйте ещё раз.');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Ошибка создания группы';
+      const msg = err instanceof Error && err.message.includes('Member invitation unavailable') ? 'Один из выбранных пользователей ограничил приглашения.' : 'Ошибка создания чата. Попробуйте ещё раз.';
       setErrorMsg(msg);
     } finally {
       setIsStartingChat(false);
@@ -108,7 +114,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
   return (
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !isStartingChat) onClose();
       }}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md"
     >
@@ -121,7 +127,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
         <div className="px-6 py-4 bg-[#1B1B22] border-b border-[#282833] flex items-center justify-between">
           <h3 className="font-bold text-sm text-white">Новый диалог</h3>
           <button
-            onClick={onClose}
+            disabled={isStartingChat} onClick={onClose}
             className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="w-4 h-4" />
@@ -131,7 +137,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
         {/* Tab switcher */}
         <div className="p-1.5 m-5 bg-[#121216] rounded-xl flex border border-[#262633]">
           <button
-            onClick={() => setTab('direct')}
+            disabled={isStartingChat} onClick={() => { setTab('direct'); setErrorMsg(null); }}
             className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
               tab === 'direct'
                 ? 'bg-[#FF7A00] text-white shadow-md'
@@ -142,7 +148,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
             <span>Личный чат</span>
           </button>
           <button
-            onClick={() => setTab('group')}
+            disabled={isStartingChat} onClick={() => { setTab('group'); setErrorMsg(null); }}
             className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
               tab === 'group'
                 ? 'bg-[#FF7A00] text-white shadow-md'
@@ -150,7 +156,10 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Создать группу</span>
+            <span>Группа</span>
+          </button>
+          <button disabled={isStartingChat} onClick={() => { setTab('channel'); setErrorMsg(null); }} className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 ${tab === 'channel' ? 'bg-[#FF7A00] text-white' : 'text-zinc-400 hover:text-white'}`}>
+            <Megaphone className="w-3.5 h-3.5" /><span>Канал</span>
           </button>
         </div>
 
@@ -227,23 +236,38 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, onClose, onO
             <form onSubmit={handleCreateGroup} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-zinc-400 mb-1">
-                  Название группы:
+                  {tab === 'channel' ? 'Название канала' : 'Название группы'}
                 </label>
                 <input
                   type="text"
                   required
+                  maxLength={100}
+                  disabled={isStartingChat}
                   value={groupTitle}
                   onChange={(e) => setGroupTitle(e.target.value)}
                   placeholder="Например: Vozduxan Dev Team"
                   className="w-full px-3.5 py-2.5 bg-[#1C1C24] border border-[#2E2E3C] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#FF7A00]"
                 />
               </div>
+              {tab === 'channel' && <p className="text-xs text-zinc-400">В канале публикуют сообщения только владелец и администраторы. Вступление по приглашению.</p>}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-zinc-400">{tab === 'channel' ? 'Подписчики' : 'Участники'} ({selectedMembers.length})</label>
+                <input value={memberSearch} onChange={e => setMemberSearch(e.target.value)} placeholder="Поиск в личных чатах" className="w-full rounded-xl bg-[#1C1C24] border border-[#2E2E3C] px-3 py-2 text-sm outline-none focus:border-orange-500" />
+                <div className="max-h-40 overflow-y-auto">
+                  {contacts.filter(p => (p.display_name + ' ' + p.username).toLocaleLowerCase().includes(memberSearch.trim().toLocaleLowerCase())).map(p => <label key={p.id} className="flex items-center gap-2 p-2 hover:bg-white/5 rounded-lg cursor-pointer">
+                    <input disabled={isStartingChat} type="checkbox" className="accent-orange-500" checked={selectedMembers.includes(p.id)} onChange={e => setSelectedMembers(ids => e.target.checked ? [...ids, p.id].slice(0,100) : ids.filter(id => id !== p.id))} />
+                    <Avatar size="sm" name={p.display_name} src={p.avatar_url} /><span className="text-xs min-w-0 truncate">{p.display_name} <span className="text-zinc-500">@{p.username}</span></span>
+                  </label>)}
+                  {contacts.length === 0 && <p className="text-xs text-zinc-500 py-2">Из личных чатов можно выбрать участников или пригласить их позже по ссылке.</p>}
+                </div>
+              </div>
+              {errorMsg && <p role="alert" className="text-xs text-rose-400">{errorMsg}</p>}
               <button
                 type="submit"
                 disabled={isStartingChat}
                 className="w-full py-2.5 disabled:opacity-50 bg-[#FF7A00] hover:bg-[#E66E00] text-white font-bold text-xs rounded-xl shadow-md transition-colors"
               >
-                {isStartingChat ? "Создание…" : "Создать группу"}
+                {isStartingChat ? 'Создание…' : tab === 'channel' ? 'Создать канал' : 'Создать группу'}
               </button>
             </form>
           )}

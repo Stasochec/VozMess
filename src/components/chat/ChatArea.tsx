@@ -21,8 +21,9 @@ import {
   Copy,
   Trash2,
   CheckSquare,
+  Megaphone,
 } from 'lucide-react';
-import { useChatStore } from '@/store/useChatStore';
+import { useChatStore, canPostInChat } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '@/components/ui/Avatar';
 import { UserBadges } from '@/components/ui/Badges';
@@ -143,6 +144,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const lastTypingSentRef = useRef(0);
 
   const activeChat = chats.find((c) => c.id === activeChatId);
+  const canPost = canPostInChat(activeChat);
+  const canPin = activeChat?.type === 'direct' || activeChat?.my_role === 'owner' || activeChat?.my_role === 'admin';
 
   useEffect(() => {
     if (!showSearch || !searchTarget || isLoadingMessages) return;
@@ -323,7 +326,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   // Process and compress chosen file (from input, paste, or drag & drop)
   const processSelectedFile = async (file: File) => {
-    if (uploadingRef.current) return;
+    if (uploadingRef.current || !canPost) return;
     if (file.size > MAX_ATTACHMENT_BYTES) {
       setUploadErrorMsg('Максимальный размер вложения — 25 МБ.');
       return;
@@ -404,7 +407,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // Drag and Drop support
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    setIsDraggingOver(true);
+    if (canPost && e.dataTransfer.types.includes('Files')) setIsDraggingOver(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
@@ -536,7 +539,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if ((!inputContent.trim() && !selectedFile) || !activeChat || !user ||
+    if ((!inputContent.trim() && !selectedFile) || !activeChat || !canPost || !user ||
       uploadingRef.current || isCompressing) return;
     const chatId = activeChat.id;
     const content = inputContent.trim();
@@ -642,7 +645,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const isOwnerOrMod =
     profile?.role === 'owner' ||
-    profile?.role === 'moderator';
+    profile?.role === 'moderator' || (activeChat.type === 'channel' && canPost);
 
   const sampleEmojis = ['🔥', '⚡', '👑', '🛡️', '🚀', '🧡', '👍', '👌', '😎', '🎉', '💨', '✨'];
 
@@ -727,7 +730,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   )
                 ) : (
                   `${groupMemberCount ?? 1} ${
-                    (groupMemberCount ?? 1) === 1 ? 'участник' : 'участников'
+                    activeChat.type === 'channel' ? (groupMemberCount === 1 ? 'подписчик' : 'подписчиков') : (groupMemberCount ?? 1) === 1 ? 'участник' : 'участников'
                   }`
                 )}
               </p>
@@ -769,7 +772,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               </span>
             </div>
           </div>
-          <button
+          {canPin && <button
             onClick={async () => {
               if (!activeChat) return;
               if (await setPinnedMessageDb(activeChat.id, null)) setPinnedMessage(null);
@@ -778,7 +781,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             title="Открепить"
           >
             <X className="w-3.5 h-3.5" />
-          </button>
+          </button>}
         </div>
       )}
 
@@ -880,7 +883,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       )}
 
       {/* 4. ATTACHMENT PREVIEW DRAWER */}
-      {(previewUrl || isCompressing) && (
+      {canPost && (previewUrl || isCompressing) && (
         <div className="px-3 sm:px-4 py-2.5 bg-white/95 dark:bg-[#18181C]/95 border-t border-[#E4E4E7] dark:border-[#26262F] flex items-center justify-between backdrop-blur-xs">
           {isCompressing ? (
             <div className="flex items-center gap-2.5 text-xs text-orange-500 font-semibold py-1">
@@ -923,7 +926,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       )}
 
       {/* 5. REPLY BAR (TELEGRAM QUOTE BANNER) */}
-      {replyingMessage && (
+      {canPost && replyingMessage && (
         <div className="px-4 py-2 bg-zinc-100 dark:bg-[#1E1E26] border-t border-[#E4E4E7] dark:border-[#26262F] flex items-center justify-between text-xs">
           <div className="flex items-center gap-2.5 min-w-0">
             <CornerUpLeft className="w-4 h-4 text-[#FF7A00] flex-shrink-0" />
@@ -946,7 +949,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       )}
 
       {/* 6. EDITING BAR */}
-      {editingMessage && (
+      {canPost && editingMessage && (
         <div className="px-4 py-2 bg-amber-500/10 border-t border-amber-500/25 flex items-center justify-between text-xs text-amber-200">
           <div className="flex items-center gap-2.5 min-w-0">
             <Pencil className="w-4 h-4 text-amber-400 flex-shrink-0" />
@@ -1046,6 +1049,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </div>
           </div>
         </footer>
+      ) : !canPost ? (
+        <footer className="p-4 text-center bg-white dark:bg-[#18181C] border-t border-zinc-500/15 text-zinc-500 dark:text-zinc-400 text-xs flex items-center justify-center gap-2">
+          <Megaphone className="w-4 h-4 text-orange-500" /> Публикации доступны администраторам канала
+        </footer>
       ) : (
         <footer className="p-2 sm:p-3 bg-white dark:bg-[#18181C] border-t border-[#E4E4E7] dark:border-[#26262F] pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))]">
           <div className="max-w-4xl mx-auto flex items-end gap-1.5 sm:gap-2">
@@ -1139,12 +1146,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             isOutgoing={contextMenu.message.sender_id === user?.id}
             isOwnerOrMod={isOwnerOrMod}
             onClose={() => setContextMenu(null)}
-            onReply={handleStartReply}
-            onEdit={handleStartEdit}
-            onPin={async (msg) => {
+            onReply={canPost ? handleStartReply : undefined}
+            onEdit={canPost ? handleStartEdit : undefined}
+            onPin={canPin ? async (msg) => {
               if (!activeChat) return;
               await setPinnedMessageDb(activeChat.id, msg.id);
-            }}
+            } : undefined}
             onDelete={(id) => deleteMessage(id)}
             onSelect={handleStartSelect}
             onForward={setForwardingMessage}

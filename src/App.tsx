@@ -24,6 +24,7 @@ function MessengerScreen() {
   const { fetchChats, startSession, stopSession, activeChatId, setActiveChatId, accountId } =
     useChatStore();
   const { theme } = useThemeStore();
+  const unreadCount = useChatStore(state => state.chats.reduce((total, chat) => total + (chat.unread_count || 0), 0));
   const { initPresence, cleanupPresence } = usePresenceStore();
 
   const [isGodPanelOpen, setIsGodPanelOpen] = useState(false);
@@ -75,6 +76,11 @@ function MessengerScreen() {
     setSelectedGroupChat(null);
   }, [user?.id]);
 
+  useEffect(() => {
+    document.title = user && accountId === user.id && unreadCount ? `(${unreadCount > 999 ? '999+' : unreadCount}) Vozduxan` : 'Vozduxan';
+    return () => { document.title = 'Vozduxan'; };
+  }, [user?.id, accountId, unreadCount]);
+
   // Support Telegram-style group invite links (#group=<chat_id>)
   useEffect(() => {
     if (!user || !isSupabaseConfigured()) return;
@@ -91,11 +97,16 @@ function MessengerScreen() {
       if (cancelled || useAuthStore.getState().user?.id !== currentUserId) return;
       window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/");
       if (error || !data) {
-        setInviteError("Ссылка недействительна или была заменена администратором группы.");
+        setInviteError('Ссылка недействительна или была заменена администратором.');
         return;
       }
       await fetchChats();
-      if (!cancelled && useAuthStore.getState().user?.id === currentUserId) setActiveChatId(kind === "invite" ? data : token);
+      if (!cancelled && useAuthStore.getState().user?.id === currentUserId) {
+        const chatId = kind === 'invite' ? data : token;
+        const store = useChatStore.getState();
+        store.setActiveFilter(store.chatPreferences[chatId]?.archived_at ? 'archived' : 'all');
+        setActiveChatId(chatId);
+      }
     };
 
     void handleHashChange();

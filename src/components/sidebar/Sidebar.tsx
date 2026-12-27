@@ -12,7 +12,7 @@ import {
   X,
   Clock,
   Sparkles,
-  Settings, Archive, ArchiveRestore, Pin, PinOff, Bell, BellOff, Bookmark, MoreVertical,
+  Settings, Archive, ArchiveRestore, Pin, PinOff, Bell, BellOff, Bookmark, MoreVertical, Megaphone,
 } from 'lucide-react';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -251,6 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {name}
                       </span>
                       {chatPreferences[chat.id]?.pinned_at && <Pin className="w-3 h-3 shrink-0 text-orange-500" />}
+                      {chat.type === 'channel' && <Megaphone className="w-3.5 h-3.5 shrink-0 text-orange-500" />}
                       {chatPreferences[chat.id]?.muted && <BellOff className="w-3 h-3 shrink-0 text-zinc-400" />}
                       {chat.other_user && (
                         <UserBadges
@@ -321,7 +322,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {menuChat && <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-5" onClick={() => { if (!busy) setMenuId(null); }}>
-        <section role="dialog" aria-modal="true" aria-label={getChatDisplayName(menuChat)} onClick={e => e.stopPropagation()} className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#202027] shadow-xl p-3">
+        <section role="dialog" aria-modal="true" aria-label={getChatDisplayName(menuChat)} onClick={e => e.stopPropagation()} className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#202027] text-zinc-800 dark:text-zinc-100 shadow-xl p-3">
           <div className="flex justify-between items-center p-2"><h3 className="font-bold truncate">{getChatDisplayName(menuChat)}</h3><button disabled={busy} aria-label="Закрыть" onClick={() => setMenuId(null)} className="p-2"><X className="w-4 h-4" /></button></div>
           {[
             { title: menuPref?.pinned_at ? 'Открепить' : 'Закрепить', icon: menuPref?.pinned_at ? PinOff : Pin, patch: { pinned_at: menuPref?.pinned_at ? null : new Date().toISOString() } },

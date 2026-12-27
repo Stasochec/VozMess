@@ -51,11 +51,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     soundEnabled,
     sendSoundEnabled,
     desktopNotifications,
+    notificationPreview,
     fontSize,
     sendOnEnter,
     setSoundEnabled,
     setSendSoundEnabled,
     setDesktopNotifications,
+    setNotificationPreview,
     setFontSize,
     setSendOnEnter,
     clearCache,
@@ -507,6 +509,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           desktopNotifications ? 'translate-x-5' : 'translate-x-0'
                         }`}
                       />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-[#262633]">
+                    <div>
+                      <span className="font-bold text-xs text-zinc-200 block">Предпросмотр сообщений</span>
+                      <span className="text-[11px] text-zinc-500">Имя чата и текст в уведомлении</span>
+                    </div>
+                    <button type="button" role="switch" aria-label="Предпросмотр сообщений" aria-checked={notificationPreview} onClick={() => setNotificationPreview(!notificationPreview)} className={`w-11 h-6 rounded-full p-0.5 transition-colors ${notificationPreview ? 'bg-[#FF7A00]' : 'bg-zinc-700'}`}>
+                      <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${notificationPreview ? 'translate-x-5' : 'translate-x-0'}`} />
                     </button>
                   </div>
                 </div>

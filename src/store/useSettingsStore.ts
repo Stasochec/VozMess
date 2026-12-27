@@ -6,6 +6,7 @@ export interface SettingsState {
   soundEnabled: boolean;
   sendSoundEnabled: boolean;
   desktopNotifications: boolean;
+  notificationPreview: boolean;
 
   // Appearance & Chat
   fontSize: 'sm' | 'md' | 'lg';
@@ -16,6 +17,7 @@ export interface SettingsState {
   setSoundEnabled: (v: boolean) => void;
   setSendSoundEnabled: (v: boolean) => void;
   setDesktopNotifications: (v: boolean) => void;
+  setNotificationPreview: (v: boolean) => void;
   setFontSize: (v: 'sm' | 'md' | 'lg') => void;
   setSendOnEnter: (v: boolean) => void;
   clearCache: () => void;
@@ -27,6 +29,7 @@ export const useSettingsStore = create<SettingsState>()(
       soundEnabled: true,
       sendSoundEnabled: true,
       desktopNotifications: false,
+      notificationPreview: true,
 
       fontSize: 'md',
       sendOnEnter: true,
@@ -35,6 +38,7 @@ export const useSettingsStore = create<SettingsState>()(
       setSoundEnabled: (soundEnabled) => set({ soundEnabled }),
       setSendSoundEnabled: (sendSoundEnabled) => set({ sendSoundEnabled }),
       setDesktopNotifications: (desktopNotifications) => set({ desktopNotifications }),
+      setNotificationPreview: (notificationPreview) => set({ notificationPreview }),
 
       setFontSize: (fontSize) => set({ fontSize }),
       setSendOnEnter: (sendOnEnter) => set({ sendOnEnter }),

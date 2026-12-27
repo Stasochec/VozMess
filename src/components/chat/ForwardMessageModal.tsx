@@ -78,7 +78,7 @@ export function ForwardMessageModal({ message, onClose }: { message: Message; on
   }
 
   return <div className="fixed inset-0 z-[95] bg-black/60 grid place-items-center p-4" onClick={() => { if (!busy) onClose(); }}>
-    <section role="dialog" aria-modal="true" aria-label="Переслать сообщение" onClick={e => e.stopPropagation()} className="bg-white dark:bg-[#202027] w-full max-w-sm rounded-2xl shadow-xl overflow-hidden">
+    <section role="dialog" aria-modal="true" aria-label="Переслать сообщение" onClick={e => e.stopPropagation()} className="bg-white dark:bg-[#202027] text-zinc-800 dark:text-zinc-100 w-full max-w-sm rounded-2xl shadow-xl overflow-hidden">
       <header className="flex items-center justify-between px-4 py-3 border-b border-zinc-500/15">
         <h2 className="font-bold">Переслать сообщение</h2>
         <button aria-label="Закрыть" disabled={busy} onClick={onClose} className="p-2"><X className="w-5 h-5" /></button>
