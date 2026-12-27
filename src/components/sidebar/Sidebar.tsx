@@ -12,7 +12,7 @@ import {
   X,
   Clock,
   Sparkles,
-  Settings,
+  Settings, Archive, ArchiveRestore, Pin, PinOff, Bell, BellOff, Bookmark, MoreVertical,
 } from 'lucide-react';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -22,7 +22,7 @@ import { Logo } from '@/components/ui/Logo';
 import { Avatar } from '@/components/ui/Avatar';
 import { UserBadges } from '@/components/ui/Badges';
 import { formatChatDate, getRemainingTTL } from '@/lib/dateUtils';
-import { Chat } from '@/types';
+import { Chat, ChatFilter, ChatPreference } from '@/types';
 
 interface SidebarProps {
   onOpenGodPanel: () => void;
@@ -37,7 +37,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenNewChat,
   onOpenSettings,
 }) => {
-  const { chats, activeChatId, setActiveChatId, searchQuery, setSearchQuery, activeFilter, setActiveFilter, isLoadingChats, error, fetchChats, clearError, connection, drafts, outbox } =
+  const { chats, activeChatId, setActiveChatId, searchQuery, setSearchQuery, activeFilter, setActiveFilter, isLoadingChats, error, fetchChats, clearError, connection, drafts, outbox, chatPreferences, setChatPreference, openSavedChat } =
     useChatStore();
   const { profile, signOut } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
@@ -45,17 +45,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [menuError, setMenuError] = useState('');
+  const menuChat = chats.find(chat => chat.id === menuId);
+  const menuPref = menuId ? chatPreferences[menuId] : undefined;
+  const openMenu = (id: string) => { setMenuError(''); setMenuId(id); };
+  const changePreference = async (patch: Partial<Omit<ChatPreference, 'chat_id'>>) => {
+    if (!menuId || busy) return;
+    setBusy(true);
+    if (await setChatPreference(menuId, patch)) {
+      if ('archived_at' in patch && activeChatId === menuId) setActiveChatId(null);
+      setMenuId(null);
+    } else setMenuError('Не удалось сохранить настройку. Повторите попытку.');
+    setBusy(false);
+  };
+
   // Strict God check: only @stasochec with owner role
   const isGod = Boolean(profile?.role === 'owner');
 
   // Filter chats by folder tab and search query
   const filteredChats = chats.filter((chat) => {
+    if (Boolean(chatPreferences[chat.id]?.archived_at) !== (activeFilter === 'archived')) return false;
+    if (activeFilter === 'unread' && !chat.unread_count) return false;
     if (activeFilter === 'direct' && chat.type !== 'direct') return false;
     if (activeFilter === 'group' && chat.type !== 'group') return false;
     if (activeFilter === 'channel' && chat.type !== 'channel') return false;
 
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+      const q = searchQuery.trim().toLowerCase();
       const titleMatch = (chat.title || '').toLowerCase().includes(q);
       const otherUserMatch =
         (chat.other_user?.display_name || '').toLowerCase().includes(q) ||
@@ -65,7 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
 
     return true;
-  });
+  }).sort((a,b) => (chatPreferences[b.id]?.pinned_at || "").localeCompare(chatPreferences[a.id]?.pinned_at || ""));
 
   const getChatDisplayName = (chat: Chat) => {
     if (chat.type === 'direct' && chat.other_user) {
@@ -98,6 +116,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <div className="flex items-center gap-1">
+          <button title="Избранное" aria-label="Избранное" disabled={busy}
+            onClick={async () => { setBusy(true); await openSavedChat(); setBusy(false); }}
+            className="p-2 rounded-xl text-[#FF7A00] hover:bg-orange-500/10 disabled:opacity-50">
+            <Bookmark className="w-5 h-5" />
+          </button>
           <button
             onClick={onOpenNewChat}
             className="p-2 rounded-xl text-zinc-600 dark:text-zinc-400 hover:text-[#FF7A00] hover:bg-zinc-100 dark:hover:bg-[#25252E] transition-colors"
@@ -137,10 +160,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           { id: 'direct', label: 'Личные' },
           { id: 'group', label: 'Группы' },
           { id: 'channel', label: 'Каналы' },
+          { id: 'unread', label: 'Непрочитанные' },
+          { id: 'archived', label: 'Архив' },
         ].map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveFilter(tab.id as 'all' | 'direct' | 'group' | 'channel')}
+            onClick={() => setActiveFilter(tab.id as ChatFilter)}
             className={`px-3 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all ${
               activeFilter === tab.id
                 ? 'bg-[#FF7A00]/15 text-[#FF7A00] dark:bg-[#FF7A00]/20'
@@ -172,12 +197,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : filteredChats.length === 0 ? (
           <div className="p-8 text-center text-zinc-400 dark:text-zinc-500 text-xs space-y-2">
-            <p>У вас пока нет активных диалогов</p>
+            <p>{searchQuery.trim() ? "Ничего не найдено" : activeFilter === "archived" ? "Архив пуст" : activeFilter === "unread" ? "Все сообщения прочитаны" : "У вас пока нет активных диалогов"}</p>
             <button
               onClick={onOpenNewChat}
               className="px-3 py-1.5 bg-[#FF7A00] hover:bg-[#E66E00] text-white font-bold text-xs rounded-lg transition-colors shadow-sm"
             >
-              Начать первый чат
+              Начать новый чат
             </button>
           </div>
         ) : (
@@ -195,8 +220,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 role="button"
                 tabIndex={0}
                 aria-current={isActive ? "true" : undefined}
-                onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveChatId(chat.id); } }}
+                onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setActiveChatId(chat.id); } }}
                 onClick={() => setActiveChatId(chat.id)}
+                onContextMenu={e => { e.preventDefault(); openMenu(chat.id); }}
                 className={`flex items-center gap-3 px-3.5 py-3.5 cursor-pointer transition-colors relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-500 ${
                   isActive
                     ? 'bg-[#FFEADC]/60 dark:bg-[#25252E]'
@@ -207,7 +233,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 rounded-r-full bg-[#FF7A00]" />
                 )}
 
-                <Avatar
+                {chat.is_saved ? <div className="w-11 h-11 shrink-0 rounded-full grid place-items-center bg-orange-500 text-white"><Bookmark className="w-5 h-5" /></div> : <Avatar
                   name={name}
                   src={avatarSrc}
                   size="md"
@@ -216,7 +242,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       ? isUserOnline(chat.other_user, profile)
                       : false
                   }
-                />
+                />}
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between mb-1">
@@ -224,6 +250,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="font-semibold text-[15px] text-zinc-900 dark:text-zinc-100 truncate">
                         {name}
                       </span>
+                      {chatPreferences[chat.id]?.pinned_at && <Pin className="w-3 h-3 shrink-0 text-orange-500" />}
+                      {chatPreferences[chat.id]?.muted && <BellOff className="w-3 h-3 shrink-0 text-zinc-400" />}
                       {chat.other_user && (
                         <UserBadges
                           role={chat.other_user.role}
@@ -285,12 +313,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   </div>
                 </div>
+                <button aria-label={'Действия чата ' + name} aria-expanded={menuId === chat.id} onClick={e => { e.stopPropagation(); openMenu(chat.id); }} className="shrink-0 p-2 -mr-2 rounded-lg text-zinc-400 hover:bg-zinc-500/10"><MoreVertical className="w-4 h-4" /></button>
               </div>
             );
           })
         )}
       </div>
 
+      {menuChat && <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-5" onClick={() => { if (!busy) setMenuId(null); }}>
+        <section role="dialog" aria-modal="true" aria-label={getChatDisplayName(menuChat)} onClick={e => e.stopPropagation()} className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#202027] shadow-xl p-3">
+          <div className="flex justify-between items-center p-2"><h3 className="font-bold truncate">{getChatDisplayName(menuChat)}</h3><button disabled={busy} aria-label="Закрыть" onClick={() => setMenuId(null)} className="p-2"><X className="w-4 h-4" /></button></div>
+          {[
+            { title: menuPref?.pinned_at ? 'Открепить' : 'Закрепить', icon: menuPref?.pinned_at ? PinOff : Pin, patch: { pinned_at: menuPref?.pinned_at ? null : new Date().toISOString() } },
+            { title: menuPref?.archived_at ? 'Вернуть из архива' : 'В архив', icon: menuPref?.archived_at ? ArchiveRestore : Archive, patch: { archived_at: menuPref?.archived_at ? null : new Date().toISOString() } },
+            { title: menuPref?.muted ? 'Включить уведомления' : 'Отключить уведомления', icon: menuPref?.muted ? Bell : BellOff, patch: { muted: !menuPref?.muted } },
+          ].map(({ title, icon: Icon, patch }) => <button key={title} disabled={busy} onClick={() => void changePreference(patch)} className="w-full p-3 flex gap-3 items-center text-sm rounded-xl hover:bg-orange-500/10 disabled:opacity-50"><Icon className="w-4 h-4 text-orange-500" />{title}</button>)}
+          {menuError && <p role="alert" className="p-2 text-xs text-rose-500">{menuError}</p>}
+        </section>
+      </div>}
       {/* 5. SIDE DRAWER MENU */}
       <AnimatePresence>
         {isDrawerOpen && (

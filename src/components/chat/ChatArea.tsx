@@ -708,7 +708,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 )}
               </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                {activeChat.type === 'direct' && activeChat.other_user ? (
+                {activeChat.is_saved ? "Личные заметки · 14 дней" : activeChat.type === 'direct' && activeChat.other_user ? (
                   isUserOnline(activeChat.other_user, profile) ? (
                     <span className="text-emerald-500 font-semibold">в сети</span>
                   ) : (
@@ -812,7 +812,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onToggleSelect={handleToggleSelect}
               onDelete={deleteMessage}
               onRetry={retryMessage}
-              isRead={Boolean(othersReadAt && new Date(msg.created_at) <= new Date(othersReadAt))}
+              isRead={activeChat.is_saved || Boolean(othersReadAt && new Date(msg.created_at) <= new Date(othersReadAt))}
               onToggleReaction={toggleReaction}
               onOpenUserProfile={onOpenUserProfile}
               onOpenMedia={(url, type, caption, senderName, createdAt) =>

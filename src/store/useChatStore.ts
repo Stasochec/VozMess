@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
-import { Chat, Message, Profile } from '@/types';
+import { Chat, ChatFilter, ChatPreference, Message, Profile } from '@/types';
 import { useAuthStore } from './useAuthStore';
 import { useSettingsStore } from './useSettingsStore';
 import { soundEffects } from '@/lib/soundUtils';
@@ -21,6 +21,7 @@ const errorText = (error: unknown) =>
 interface ChatState {
   accountId: string | null;
   chats: Chat[];
+  chatPreferences: Record<string, ChatPreference>;
   activeChatId: string | null;
   messages: Message[];
   history: Record<string, Message[]>;
@@ -29,7 +30,7 @@ interface ChatState {
   isLoadingChats: boolean;
   isLoadingMessages: boolean;
   searchQuery: string;
-  activeFilter: 'all' | 'direct' | 'group' | 'channel';
+  activeFilter: ChatFilter;
   realtimeSubscription: RealtimeChannel | null;
   othersReadAt: string | null;
   error: string | null;
@@ -39,7 +40,8 @@ interface ChatState {
   stopSession: () => void;
   setActiveChatId: (id: string | null) => void;
   setSearchQuery: (query: string) => void;
-  setActiveFilter: (filter: 'all' | 'direct' | 'group' | 'channel') => void;
+  setActiveFilter: (filter: ChatFilter) => void;
+  setChatPreference: (chatId: string, patch: Partial<Omit<ChatPreference, 'chat_id'>>) => Promise<boolean>;
   setDraft: (chatId: string, content: string) => void;
   clearError: () => void;
   fetchChats: () => Promise<void>;
@@ -55,6 +57,7 @@ interface ChatState {
   loadReactions: (chatId: string) => Promise<void>;
   loadReadState: (chatId: string) => Promise<void>;
   createDirectChat: (targetUser: Profile) => Promise<string | null>;
+  openSavedChat: () => Promise<string | null>;
   createGroupChat: (title: string, memberIds: string[]) => Promise<string | null>;
   broadcastAnnouncement: (text: string) => Promise<{ success: boolean; error?: string }>;
   subscribeToRealtime: () => void;
@@ -168,6 +171,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     if (message.sender_id === get().accountId || seenIncoming.has(message.id)) return;
     seenIncoming.add(message.id);
     if (seenIncoming.size > 500) seenIncoming.delete(seenIncoming.values().next().value!);
+    if (get().chatPreferences[message.chat_id]?.muted) return;
     const settings = useSettingsStore.getState();
     if (settings.soundEnabled) soundEffects.playIncoming();
     if (!settings.desktopNotifications || (document.visibilityState === 'visible' && document.hasFocus() &&
@@ -186,7 +190,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   }
 
   return {
-    accountId: null, chats: [], activeChatId: null, messages: [], history: {}, outbox: [], drafts: {},
+    accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messages: [], history: {}, outbox: [], drafts: {},
     isLoadingChats: false, isLoadingMessages: false, searchQuery: '', activeFilter: 'all',
     realtimeSubscription: null, othersReadAt: null, error: null, connection: 'connecting',
 
@@ -230,7 +234,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       const channel = get().realtimeSubscription;
       if (channel) void supabase.removeChannel(channel);
       set({
-        accountId: null, chats: [], activeChatId: null, messages: [], history: {}, outbox: [], drafts: {},
+        accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messages: [], history: {}, outbox: [], drafts: {},
         realtimeSubscription: null, othersReadAt: null, error: null, isLoadingChats: false,
         isLoadingMessages: false, searchQuery: '', activeFilter: 'all', connection: 'connecting',
       });
@@ -247,6 +251,21 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
     setSearchQuery: searchQuery => set({ searchQuery }),
     setActiveFilter: activeFilter => set({ activeFilter }),
+    setChatPreference: async (chatId, patch) => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version) || !get().chats.some(chat => chat.id === chatId)) return false;
+      const { data, error } = await supabase.from('chat_preferences')
+        .upsert({ chat_id: chatId, user_id: accountId, ...patch }, { onConflict: 'user_id,chat_id', defaultToNull: false })
+        .select('chat_id,pinned_at,archived_at,muted').single();
+      if (!belongsToSession(accountId, version)) return false;
+      if (error || !data) return false;
+      // A list request started before the update may otherwise overwrite the new value.
+      chatRequest++;
+      set(state => ({ chatPreferences: { ...state.chatPreferences, [chatId]: data as ChatPreference } }));
+      scheduleRefresh(false);
+      return true;
+    },
     setDraft: (chatId, content) => set(state => ({ drafts: { ...state.drafts, [chatId]: content } })),
     clearError: () => set({ error: null }),
 
@@ -257,9 +276,10 @@ export const useChatStore = create<ChatState>((set, get) => {
       const request = ++chatRequest;
       if (!get().chats.length) set({ isLoadingChats: true });
       try {
-        const [members, unread] = await Promise.all([
-          supabase.from('chat_members').select('chat_id, chats!chat_members_chat_id_fkey(*)').eq('user_id', accountId!),
+        const [members, unread, preferences] = await Promise.all([
+          supabase.from('chat_members').select('chat_id, role, chats!chat_members_chat_id_fkey(*)').eq('user_id', accountId!),
           supabase.rpc('get_unread_counts'),
+          supabase.from('chat_preferences').select('chat_id,pinned_at,archived_at,muted').eq('user_id', accountId!),
         ]);
         if (members.error) throw members.error;
         if (unread.error) console.warn("Unread counts unavailable:", unread.error.message);
@@ -271,13 +291,13 @@ export const useChatStore = create<ChatState>((set, get) => {
           const [last, other] = await Promise.all([
             supabase.from('messages').select(messageWithSenderSelect).eq('chat_id', chat.id)
               .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1),
-            chat.type === 'direct' ? supabase.from('chat_members').select('user_id, profiles!chat_members_user_id_fkey(*)')
+            chat.type === 'direct' && !chat.is_saved ? supabase.from('chat_members').select('user_id, profiles!chat_members_user_id_fkey(*)')
               .eq('chat_id', chat.id).neq('user_id', accountId!).maybeSingle() : Promise.resolve({ data: null, error: null }),
           ]);
           if (last.error) throw last.error;
           if (other.error) console.warn("Could not resolve direct chat profile:", other.error.message);
           return {
-            ...chat, last_message: last.data?.[0] || null,
+            ...chat, my_role: item.role, last_message: last.data?.[0] || null,
             other_user: (other.data as unknown as { profiles: Profile } | null)?.profiles || undefined,
             unread_count: counts.get(chat.id) ?? get().chats.find(c => c.id === chat.id)?.unread_count ?? 0,
           } as Chat;
@@ -287,14 +307,16 @@ export const useChatStore = create<ChatState>((set, get) => {
         const previous = get().chats;
         set(state => ({
           chats: loaded,
+          chatPreferences: preferences.error ? state.chatPreferences : Object.fromEntries((preferences.data || []).map(row => [row.chat_id, row])),
           error: state.error?.startsWith('Не удалось обновить чаты.') ? null : state.error,
         }));
         const active = get().activeChatId;
         if (active && !loaded.some(c => c.id === active)) get().setActiveChatId(null);
         const allowed = new Set(loaded.map(c => c.id));
         set(state => ({ history: Object.fromEntries(Object.entries(state.history).filter(([chatId]) => allowed.has(chatId))) }));
-        if (!get().activeChatId && !previous.length && loaded.length && window.innerWidth >= 768) {
-          get().setActiveChatId(loaded[0].id);
+        if (!get().activeChatId && !previous.length && window.innerWidth >= 768) {
+          const firstVisible = loaded.find(chat => !get().chatPreferences[chat.id]?.archived_at);
+          if (firstVisible) get().setActiveChatId(firstVisible.id);
         }
         get().subscribeToRealtime();
       } catch (error) {
@@ -558,6 +580,31 @@ export const useChatStore = create<ChatState>((set, get) => {
       return chatId;
     },
 
+    openSavedChat: async () => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version)) return null;
+      const { data: chatId, error } = await supabase.rpc('get_or_create_saved_chat');
+      if (!belongsToSession(accountId, version)) return null;
+      if (error || !chatId) {
+        set({ error: 'Не удалось открыть избранное.' });
+        return null;
+      }
+      chatRequest++;
+      const now = new Date().toISOString();
+      set(state => ({
+        activeFilter: state.chatPreferences[chatId]?.archived_at ? 'archived' : 'all',
+        chats: state.chats.some(chat => chat.id === chatId) ? state.chats : [
+          { id: chatId, type: 'direct', title: 'Избранное', created_by: accountId, is_saved: true,
+            my_role: 'owner', created_at: now, updated_at: now }, ...state.chats,
+        ],
+      }));
+      get().setActiveChatId(chatId);
+      get().subscribeToRealtime();
+      scheduleRefresh();
+      return chatId;
+    },
+
     createGroupChat: async (title, memberIds) => {
       const accountId = get().accountId;
       const version = sessionVersion;
@@ -603,6 +650,9 @@ export const useChatStore = create<ChatState>((set, get) => {
       const current = () => belongsToSession(accountId, version) && get().realtimeSubscription === channel;
       channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_members', filter: 'user_id=eq.' + accountId }, () => {
         if (current()) scheduleRefresh();
+      });
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'chat_preferences', filter: 'user_id=eq.' + accountId }, () => {
+        if (current()) scheduleRefresh(false);
       });
       channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chats' }, () => {
         if (current()) scheduleRefresh(false);

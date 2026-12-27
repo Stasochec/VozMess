@@ -56,6 +56,7 @@ function harness() {
       order() { return this; },
       limit() { return this; },
       range(from, to) { query.range = [from, to]; return this; },
+      upsert(value) { query.action = 'upsert'; query.value = value; return this; },
       insert(value) { query.action = 'insert'; query.value = value; return this; },
       update(value) { query.action = 'update'; query.value = value; return this; },
       delete() { query.action = 'delete'; return this; },

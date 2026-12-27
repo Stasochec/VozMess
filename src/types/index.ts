@@ -60,6 +60,8 @@ export interface Chat {
   avatar_url?: string | null;
   created_by?: string | null;
   is_private?: boolean;
+  is_saved?: boolean;
+  my_role?: ChatMember['role'];
   pinned_message_id?: string | null;
   created_at: string;
   updated_at: string;
@@ -68,3 +70,12 @@ export interface Chat {
   members?: ChatMember[];
   other_user?: Profile; // Для личных чатов (direct)
 }
+
+export interface ChatPreference {
+  chat_id: string;
+  pinned_at: string | null;
+  archived_at: string | null;
+  muted: boolean;
+}
+
+export type ChatFilter = 'all' | 'direct' | 'group' | 'channel' | 'unread' | 'archived';
