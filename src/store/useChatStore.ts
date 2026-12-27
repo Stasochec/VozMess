@@ -21,6 +21,39 @@ const errorText = (error: unknown) =>
 export const canPostInChat = (chat: Chat | undefined) => Boolean(chat &&
   (chat.type !== 'channel' || chat.my_role === 'owner' || chat.my_role === 'admin'));
 
+interface DraftRow {
+  chat_id: string;
+  content: string;
+  revision: number;
+  updated_at: string;
+}
+
+interface PendingDraft {
+  content: string;
+  expectedRevision: number;
+  changedAt: number;
+}
+
+const preferenceSelect = 'chat_id,pinned_at,archived_at,muted,marked_unread';
+
+function restoreDraftCache(accountId: string): { server: Record<string, DraftRow>; pending: Record<string, PendingDraft> } {
+  try {
+    const cache = JSON.parse(sessionStorage.getItem('vozduxan_drafts_' + accountId) || '{}');
+    const server = Object.fromEntries(Object.entries(cache.server || {}).filter(([id, value]) => {
+      const row = value as DraftRow;
+      return row && id === row.chat_id && typeof row.content === 'string' && Number.isSafeInteger(row.revision) && Number.isFinite(Date.parse(row.updated_at));
+    }).map(([id, value]) => {
+      const row = value as DraftRow;
+      return [id, Date.now() - Date.parse(row.updated_at) >= lifetime ? { ...row, content: '' } : row];
+    }));
+    const pending = Object.fromEntries(Object.entries(cache.pending || {}).filter(([, value]) => {
+      const row = value as PendingDraft;
+      return row && typeof row.content === 'string' && Number.isSafeInteger(row.expectedRevision) && row.expectedRevision >= 0 && Date.now() - row.changedAt < lifetime;
+    })) as Record<string, PendingDraft>;
+    return { server, pending };
+  } catch { return { server: {}, pending: {} }; }
+}
+
 interface ChatState {
   accountId: string | null;
   chats: Chat[];
@@ -31,6 +64,7 @@ interface ChatState {
   history: Record<string, Message[]>;
   outbox: Message[];
   drafts: Record<string, string>;
+  draftConflicts: Record<string, DraftRow>;
   isLoadingChats: boolean;
   isLoadingMessages: boolean;
   searchQuery: string;
@@ -49,6 +83,9 @@ interface ChatState {
   setActiveFilter: (filter: ChatFilter) => void;
   setChatPreference: (chatId: string, patch: Partial<Omit<ChatPreference, 'chat_id'>>) => Promise<boolean>;
   setDraft: (chatId: string, content: string) => void;
+  loadDrafts: () => Promise<void>;
+  syncDrafts: () => Promise<void>;
+  resolveDraftConflict: (chatId: string, keepLocal: boolean) => void;
   clearError: () => void;
   fetchChats: () => Promise<void>;
   fetchMessages: (chatId: string) => Promise<void>;
@@ -103,6 +140,11 @@ export const useChatStore = create<ChatState>((set, get) => {
   let refreshHistory = false;
   let refreshInterval: ReturnType<typeof setInterval> | undefined;
   let inFlight = new Set<string>();
+  let serverDrafts: Record<string, DraftRow> = {};
+  let pendingDrafts: Record<string, PendingDraft> = {};
+  let draftInFlight = new Set<string>();
+  let draftLoadRequest = 0;
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const seenIncoming = new Set<string>();
   const belongsToSession = (accountId: string | null, version = sessionVersion) =>
     accountId !== null && get().accountId === accountId &&
@@ -122,6 +164,23 @@ export const useChatStore = create<ChatState>((set, get) => {
     }
     set({ outbox: outbox.filter(live) });
     project();
+  }
+
+  function persistDrafts() {
+    const accountId = get().accountId;
+    if (!accountId) return;
+    try {
+      sessionStorage.setItem('vozduxan_drafts_' + accountId, JSON.stringify({ server: serverDrafts, pending: pendingDrafts }));
+    } catch { /* Keep unsynced content in memory if storage is unavailable. */ }
+  }
+
+  function scheduleDraftSync() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => { draftTimer = undefined; void get().syncDrafts(); }, 700);
+  }
+
+  function updateDraftContent(chatId: string, content: string) {
+    set(state => ({ drafts: { ...state.drafts, [chatId]: content } }));
   }
 
   function updateHistory(chatId: string, update: (messages: Message[]) => Message[]) {
@@ -167,6 +226,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       return;
     }
     scheduleRefresh();
+    void get().loadDrafts();
+    void get().syncDrafts();
     if (get().outbox.some(m => !live(m))) saveOutbox(get().outbox.filter(live));
     for (const pending of get().outbox) {
       if (pending.delivery_status === 'queued') void get().retryMessage(pending.id);
@@ -207,14 +268,21 @@ export const useChatStore = create<ChatState>((set, get) => {
   }
 
   return {
-    accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messageTarget: null, messages: [], history: {}, outbox: [], drafts: {},
+    accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messageTarget: null, messages: [], history: {}, outbox: [], drafts: {}, draftConflicts: {},
     isLoadingChats: false, isLoadingMessages: false, searchQuery: '', activeFilter: 'all',
     realtimeSubscription: null, othersReadAt: null, error: null, connection: 'connecting',
 
     startSession: (userId) => {
       if (get().accountId === userId) return;
       get().stopSession();
-      set({ accountId: userId, outbox: restoreOutbox(userId), connection: navigator.onLine ? 'connecting' : 'offline' });
+      const cache = restoreDraftCache(userId);
+      serverDrafts = cache.server;
+      pendingDrafts = cache.pending;
+      const drafts = Object.fromEntries([
+        ...Object.entries(serverDrafts).map(([id, row]) => [id, row.content]),
+        ...Object.entries(pendingDrafts).map(([id, row]) => [id, row.content]),
+      ]);
+      set({ accountId: userId, drafts, outbox: restoreOutbox(userId), connection: navigator.onLine ? 'connecting' : 'offline' });
       window.addEventListener('online', resume);
       window.addEventListener('offline', resume);
       window.addEventListener('focus', resume);
@@ -230,7 +298,10 @@ export const useChatStore = create<ChatState>((set, get) => {
     stopSession: () => {
       const accountId = get().accountId;
       if (accountId && accountId !== useAuthStore.getState().user?.id) {
-        try { sessionStorage.removeItem("vozduxan_outbox_" + accountId); } catch { /* Storage unavailable. */ }
+        try {
+          sessionStorage.removeItem('vozduxan_outbox_' + accountId);
+          sessionStorage.removeItem('vozduxan_drafts_' + accountId);
+        } catch { /* Storage unavailable. */ }
       }
       sessionVersion++;
       chatRequest++;
@@ -238,6 +309,12 @@ export const useChatStore = create<ChatState>((set, get) => {
       reactionRequests = {};
       readRequest++;
       inFlight = new Set();
+      serverDrafts = {};
+      pendingDrafts = {};
+      draftInFlight = new Set();
+      draftLoadRequest++;
+      clearTimeout(draftTimer);
+      draftTimer = undefined;
       seenIncoming.clear();
       channelSignature = '';
       clearTimeout(refreshTimer);
@@ -251,14 +328,16 @@ export const useChatStore = create<ChatState>((set, get) => {
       const channel = get().realtimeSubscription;
       if (channel) void supabase.removeChannel(channel);
       set({
-        accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messageTarget: null, messages: [], history: {}, outbox: [], drafts: {},
+        accountId: null, chats: [], chatPreferences: {}, activeChatId: null, messageTarget: null, messages: [], history: {}, outbox: [], drafts: {}, draftConflicts: {},
         realtimeSubscription: null, othersReadAt: null, error: null, isLoadingChats: false,
         isLoadingMessages: false, searchQuery: '', activeFilter: 'all', connection: 'connecting',
       });
     },
 
     setActiveChatId: id => {
+      if (id && get().chatPreferences[id]?.marked_unread) void get().setChatPreference(id, { marked_unread: false });
       if (id === get().activeChatId) return;
+      void get().syncDrafts();
       readRequest++;
       set(state => ({
         activeChatId: id, messages: visibleMessages(state, id),
@@ -289,7 +368,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (!belongsToSession(accountId, version) || !get().chats.some(chat => chat.id === chatId)) return false;
       const { data, error } = await supabase.from('chat_preferences')
         .upsert({ chat_id: chatId, user_id: accountId, ...patch }, { onConflict: 'user_id,chat_id', defaultToNull: false })
-        .select('chat_id,pinned_at,archived_at,muted').single();
+        .select(preferenceSelect).single();
       if (!belongsToSession(accountId, version)) return false;
       if (error || !data) return false;
       // A list request started before the update may otherwise overwrite the new value.
@@ -298,7 +377,99 @@ export const useChatStore = create<ChatState>((set, get) => {
       scheduleRefresh(false);
       return true;
     },
-    setDraft: (chatId, content) => set(state => ({ drafts: { ...state.drafts, [chatId]: content } })),
+    setDraft: (chatId, content) => {
+      const state = get();
+      if (!belongsToSession(state.accountId) || !canPostInChat(state.chats.find(chat => chat.id === chatId)) || (state.drafts[chatId] || '') === content) return;
+      const previous = pendingDrafts[chatId];
+      pendingDrafts[chatId] = {
+        content, expectedRevision: previous?.expectedRevision ?? serverDrafts[chatId]?.revision ?? 0,
+        changedAt: Date.now(),
+      };
+      updateDraftContent(chatId, content);
+      persistDrafts();
+      scheduleDraftSync();
+    },
+
+    loadDrafts: async () => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version) || !navigator.onLine) return;
+      const request = ++draftLoadRequest;
+      try {
+        const { data, error } = await supabase.from('chat_drafts').select('chat_id,content,revision,updated_at').eq('user_id', accountId!);
+        if (error || request !== draftLoadRequest || !belongsToSession(accountId, version)) return;
+        const changed: Record<string, string> = {};
+        const conflicts = { ...get().draftConflicts };
+        for (const row of (data || []) as DraftRow[]) {
+          if (pendingDrafts[row.chat_id]) {
+            if (conflicts[row.chat_id] && row.revision >= conflicts[row.chat_id].revision) conflicts[row.chat_id] = row;
+            continue;
+          }
+          if (row.revision < (serverDrafts[row.chat_id]?.revision ?? 0)) continue;
+          serverDrafts[row.chat_id] = row;
+          changed[row.chat_id] = Date.now() - Date.parse(row.updated_at) >= lifetime ? '' : row.content;
+        }
+        set(state => ({ drafts: { ...state.drafts, ...changed }, draftConflicts: conflicts }));
+        persistDrafts();
+      } catch { /* The local draft remains available during a network failure. */ }
+    },
+
+    syncDrafts: async () => {
+      const accountId = get().accountId;
+      const version = sessionVersion;
+      if (!belongsToSession(accountId, version) || !navigator.onLine) return;
+      const requests = draftInFlight;
+      await Promise.all(Object.entries(pendingDrafts).map(async ([chatId, draft]) => {
+        if (requests.has(chatId) || get().draftConflicts[chatId]) return;
+        requests.add(chatId);
+        let followUp = false;
+        try {
+          const { data, error } = await supabase.rpc('save_chat_draft', {
+            p_chat_id: chatId, p_content: draft.content, p_expected_revision: draft.expectedRevision,
+          });
+          if (!belongsToSession(accountId, version) || error || !data || data.chat_id !== chatId) return;
+          const latest = pendingDrafts[chatId];
+          if (!latest) return;
+          const row: DraftRow = { chat_id: chatId, content: data.content, revision: Number(data.revision), updated_at: data.updated_at };
+          if (data.saved || latest.content === row.content) {
+            serverDrafts[chatId] = row;
+            if (latest.content === row.content) {
+              delete pendingDrafts[chatId];
+              void get().loadDrafts();
+            } else {
+              pendingDrafts[chatId] = { ...latest, expectedRevision: row.revision };
+              followUp = true;
+            }
+          } else {
+            set(state => ({ draftConflicts: { ...state.draftConflicts, [chatId]: row } }));
+          }
+          persistDrafts();
+        } catch { /* The next reconnect or refresh retries the pending draft. */ }
+        finally {
+          requests.delete(chatId);
+          if (followUp && belongsToSession(accountId, version)) scheduleDraftSync();
+        }
+      }));
+    },
+
+    resolveDraftConflict: (chatId, keepLocal) => {
+      const conflict = get().draftConflicts[chatId];
+      const pending = pendingDrafts[chatId];
+      if (!conflict || !pending || !belongsToSession(get().accountId)) return;
+      serverDrafts[chatId] = conflict;
+      if (keepLocal) pendingDrafts[chatId] = { ...pending, expectedRevision: conflict.revision, changedAt: Date.now() };
+      else {
+        delete pendingDrafts[chatId];
+        updateDraftContent(chatId, conflict.content);
+      }
+      set(state => {
+        const draftConflicts = { ...state.draftConflicts };
+        delete draftConflicts[chatId];
+        return { draftConflicts };
+      });
+      persistDrafts();
+      if (keepLocal) void get().syncDrafts();
+    },
     clearError: () => set({ error: null }),
 
     fetchChats: async () => {
@@ -311,7 +482,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         const [members, unread, preferences] = await Promise.all([
           supabase.from('chat_members').select('chat_id, role, chats!chat_members_chat_id_fkey(*)').eq('user_id', accountId!),
           supabase.rpc('get_unread_counts'),
-          supabase.from('chat_preferences').select('chat_id,pinned_at,archived_at,muted').eq('user_id', accountId!),
+          supabase.from('chat_preferences').select(preferenceSelect).eq('user_id', accountId!),
         ]);
         if (members.error) throw members.error;
         if (unread.error) console.warn("Unread counts unavailable:", unread.error.message);
@@ -345,9 +516,16 @@ export const useChatStore = create<ChatState>((set, get) => {
         const active = get().activeChatId;
         if (active && !loaded.some(c => c.id === active)) get().setActiveChatId(null);
         const allowed = new Set(loaded.map(c => c.id));
+        for (const id of Object.keys(serverDrafts)) if (!allowed.has(id)) delete serverDrafts[id];
+        for (const id of Object.keys(pendingDrafts)) if (!allowed.has(id)) delete pendingDrafts[id];
+        set(state => ({
+          drafts: Object.fromEntries(Object.entries(state.drafts).filter(([id]) => allowed.has(id))),
+          draftConflicts: Object.fromEntries(Object.entries(state.draftConflicts).filter(([id]) => allowed.has(id))),
+        }));
+        persistDrafts();
         set(state => ({ history: Object.fromEntries(Object.entries(state.history).filter(([chatId]) => allowed.has(chatId))) }));
         if (!get().activeChatId && !previous.length && window.innerWidth >= 768) {
-          const firstVisible = loaded.find(chat => !get().chatPreferences[chat.id]?.archived_at);
+          const firstVisible = loaded.find(chat => !get().chatPreferences[chat.id]?.archived_at && !get().chatPreferences[chat.id]?.marked_unread);
           if (firstVisible) get().setActiveChatId(firstVisible.id);
         }
         get().subscribeToRealtime();
@@ -689,6 +867,9 @@ export const useChatStore = create<ChatState>((set, get) => {
       });
       channel.on('postgres_changes', { event: '*', schema: 'public', table: 'chat_preferences', filter: 'user_id=eq.' + accountId }, () => {
         if (current()) scheduleRefresh(false);
+      });
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'chat_drafts', filter: 'user_id=eq.' + accountId }, () => {
+        if (current()) void get().loadDrafts();
       });
       channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chats' }, () => {
         if (current()) scheduleRefresh(false);

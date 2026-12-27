@@ -72,6 +72,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     retryMessage,
     setDraft,
     drafts,
+    draftConflicts,
+    resolveDraftConflict,
     error: chatError,
     clearError,
     connection,
@@ -901,6 +903,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       </div>
 
       {/* 3. ATTACHMENT UPLOAD ERROR BANNER */}
+      {canPost && activeChatId && draftConflicts[activeChatId] && (
+        <div className="px-4 py-3 border-t border-orange-500/25 bg-orange-500/10 text-xs text-zinc-700 dark:text-zinc-200">
+          <p className="font-semibold">Черновик изменён на другом устройстве</p>
+          <p className="mt-1 truncate text-zinc-500 dark:text-zinc-400">{draftConflicts[activeChatId].content || 'Черновик очищен на другом устройстве'}</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button type="button" onClick={() => resolveDraftConflict(activeChatId, true)} className="px-3 py-1.5 rounded-lg bg-orange-500 text-white font-semibold">Оставить мой</button>
+            <button type="button" onClick={() => resolveDraftConflict(activeChatId, false)} className="px-3 py-1.5 rounded-lg border border-orange-500/40 text-orange-500 font-semibold">Взять новый</button>
+          </div>
+        </div>
+      )}
       {(uploadErrorMsg || chatError) && (
         <div className="px-4 py-2.5 bg-rose-500/15 border-t border-rose-500/30 flex items-center justify-between text-xs text-rose-300">
           <div className="flex items-center gap-2">
@@ -1120,6 +1132,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               <textarea
                 ref={textareaRef}
                 rows={1}
+                maxLength={100000}
                 value={inputContent}
                 disabled={isUploading}
                 onChange={handleTextareaChange}

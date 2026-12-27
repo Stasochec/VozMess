@@ -24,7 +24,7 @@ function MessengerScreen() {
   const { fetchChats, startSession, stopSession, activeChatId, setActiveChatId, accountId } =
     useChatStore();
   const { theme } = useThemeStore();
-  const unreadCount = useChatStore(state => state.chats.reduce((total, chat) => total + (chat.unread_count || 0), 0));
+  const unreadCount = useChatStore(state => state.chats.reduce((total, chat) => total + (chat.unread_count || (state.chatPreferences[chat.id]?.marked_unread ? 1 : 0)), 0));
   const { initPresence, cleanupPresence } = usePresenceStore();
 
   const [isGodPanelOpen, setIsGodPanelOpen] = useState(false);

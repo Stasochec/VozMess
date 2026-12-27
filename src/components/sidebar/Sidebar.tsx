@@ -13,7 +13,7 @@ import {
   X,
   Clock,
   Sparkles,
-  Settings, Archive, ArchiveRestore, Pin, PinOff, Bell, BellOff, Bookmark, MoreVertical, Megaphone,
+  Settings, Archive, ArchiveRestore, Pin, PinOff, Bell, BellOff, Bookmark, MoreVertical, Megaphone, CircleDot, CheckCheck,
 } from 'lucide-react';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -58,7 +58,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (!menuId || busy) return;
     setBusy(true);
     if (await setChatPreference(menuId, patch)) {
-      if ('archived_at' in patch && activeChatId === menuId) setActiveChatId(null);
+      if (('archived_at' in patch || patch.marked_unread) && activeChatId === menuId) setActiveChatId(null);
       setMenuId(null);
     } else setMenuError('Не удалось сохранить настройку. Повторите попытку.');
     setBusy(false);
@@ -70,7 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Filter chats by folder tab and search query
   const filteredChats = chats.filter((chat) => {
     if (Boolean(chatPreferences[chat.id]?.archived_at) !== (activeFilter === 'archived')) return false;
-    if (activeFilter === 'unread' && !chat.unread_count) return false;
+    if (activeFilter === 'unread' && !chat.unread_count && !chatPreferences[chat.id]?.marked_unread) return false;
     if (activeFilter === 'direct' && chat.type !== 'direct') return false;
     if (activeFilter === 'group' && chat.type !== 'group') return false;
     if (activeFilter === 'channel' && chat.type !== 'channel') return false;
@@ -279,7 +279,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="flex items-center justify-between text-xs">
                     <p
                       className={`truncate text-[13px] pr-2 ${
-                        chat.unread_count && chat.unread_count > 0
+                        (chat.unread_count && chat.unread_count > 0) || chatPreferences[chat.id]?.marked_unread
                           ? 'text-zinc-900 dark:text-zinc-200 font-semibold'
                           : 'text-zinc-500 dark:text-zinc-400'
                       }`}
@@ -318,6 +318,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {chat.unread_count! > 99 ? '99+' : chat.unread_count}
                         </span>
                       )}
+                      {!chat.unread_count && chatPreferences[chat.id]?.marked_unread && <span title="Помечен непрочитанным" aria-label="Помечен непрочитанным" className="w-3 h-3 rounded-full bg-orange-500" />}
                     </div>
                   </div>
                 </div>
@@ -335,6 +336,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             { title: menuPref?.pinned_at ? 'Открепить' : 'Закрепить', icon: menuPref?.pinned_at ? PinOff : Pin, patch: { pinned_at: menuPref?.pinned_at ? null : new Date().toISOString() } },
             { title: menuPref?.archived_at ? 'Вернуть из архива' : 'В архив', icon: menuPref?.archived_at ? ArchiveRestore : Archive, patch: { archived_at: menuPref?.archived_at ? null : new Date().toISOString() } },
             { title: menuPref?.muted ? 'Включить уведомления' : 'Отключить уведомления', icon: menuPref?.muted ? Bell : BellOff, patch: { muted: !menuPref?.muted } },
+            { title: menuPref?.marked_unread ? 'Снять отметку непрочитанного' : 'Пометить непрочитанным', icon: menuPref?.marked_unread ? CheckCheck : CircleDot, patch: { marked_unread: !menuPref?.marked_unread } },
           ].map(({ title, icon: Icon, patch }) => <button key={title} disabled={busy} onClick={() => void changePreference(patch)} className="w-full p-3 flex gap-3 items-center text-sm rounded-xl hover:bg-orange-500/10 disabled:opacity-50"><Icon className="w-4 h-4 text-orange-500" />{title}</button>)}
           {menuError && <p role="alert" className="p-2 text-xs text-rose-500">{menuError}</p>}
         </section>

@@ -376,3 +376,66 @@ test('a search result opens the correct archived chat and keeps its message dest
   assert.equal(store.getState().messageTarget, null);
   store.getState().stopSession();
 });
+
+test('a remote draft conflict preserves local text until the user selects a version', async () => {
+  const { store, handlers, calls } = harness();
+  const remote = { chat_id: 'A', content: 'older', revision: 1, updated_at: new Date().toISOString() };
+  handlers.chat_drafts = () => ({ data: [remote], error: null });
+  await store.getState().loadDrafts();
+  assert.equal(store.getState().drafts.A, 'older');
+  store.getState().setDraft('A', 'local text');
+  handlers.save_chat_draft = () => ({ data: { ...remote, saved: false, content: 'remote text', revision: 2 }, error: null });
+  await store.getState().syncDrafts();
+  assert.equal(calls.find(q => q.rpc === 'save_chat_draft').args.p_expected_revision, 1);
+  assert.equal(store.getState().drafts.A, 'local text');
+  assert.equal(store.getState().draftConflicts.A.content, 'remote text');
+  store.getState().resolveDraftConflict('A', false);
+  assert.equal(store.getState().drafts.A, 'remote text');
+  assert.equal(store.getState().draftConflicts.A, undefined);
+  store.getState().stopSession();
+});
+
+test('typing during a draft upload sends the newer text with the confirmed revision', async () => {
+  const { store, handlers, calls } = harness();
+  const first = deferred();
+  handlers.save_chat_draft = () => first.promise;
+  store.getState().setDraft('A', 'first');
+  const sending = store.getState().syncDrafts();
+  store.getState().setDraft('A', 'second');
+  first.resolve({ data: { saved: true, chat_id: 'A', content: 'first', revision: 1, updated_at: new Date().toISOString() }, error: null });
+  await sending;
+  assert.equal(store.getState().drafts.A, 'second');
+  handlers.save_chat_draft = args => ({ data: { saved: true, chat_id: 'A', content: args.p_content, revision: 2, updated_at: new Date().toISOString() }, error: null });
+  await store.getState().syncDrafts();
+  assert.deepEqual(calls.filter(q => q.rpc === 'save_chat_draft').map(q => [q.args.p_content, q.args.p_expected_revision]), [['first', 0], ['second', 1]]);
+  assert.equal(store.getState().drafts.A, 'second');
+  store.getState().stopSession();
+});
+
+test('an offline draft is restored in the same account and removed on account change', async () => {
+  const { store, handlers, storage, setOnline, setUser } = harness();
+  setOnline(false);
+  store.getState().setDraft('A', 'offline draft');
+  assert.ok(storage.has('vozduxan_drafts_me'));
+  store.getState().stopSession();
+  handlers.chat_members = q => ({ data: q.columns.includes('chat_members_chat_id_fkey') ? [{ chats: chat('A'), role: 'member' }] : null, error: null });
+  store.getState().startSession('me');
+  await flush();
+  assert.equal(store.getState().drafts.A, 'offline draft');
+  setUser({ id: 'other' });
+  store.getState().stopSession();
+  assert.deepEqual(store.getState().drafts, {});
+  assert.equal(storage.has('vozduxan_drafts_me'), false);
+});
+
+test('opening a manually marked chat clears only its personal unread marker', async () => {
+  const { store, handlers, calls } = harness();
+  store.setState({ chatPreferences: { A: { chat_id: 'A', marked_unread: true } } });
+  handlers.chat_preferences = q => ({ data: { chat_id: 'A', marked_unread: q.value.marked_unread }, error: null });
+  store.getState().setActiveChatId('A');
+  await flush();
+  assert.equal(store.getState().chatPreferences.A.marked_unread, false);
+  assert.equal(calls.find(q => q.action === 'upsert').value.user_id, 'me');
+  assert.equal(calls.some(q => q.rpc === 'mark_chat_read_through'), false);
+  store.getState().stopSession();
+});

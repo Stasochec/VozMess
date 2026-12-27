@@ -79,6 +79,7 @@ export interface ChatPreference {
   pinned_at: string | null;
   archived_at: string | null;
   muted: boolean;
+  marked_unread?: boolean;
 }
 
 export type ChatFilter = 'all' | 'direct' | 'group' | 'channel' | 'unread' | 'archived';
