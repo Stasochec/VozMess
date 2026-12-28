@@ -37,6 +37,8 @@ export interface Message {
   media_type?: string | null;
   media_name?: string | null;
   media_size?: number | null;
+  album_id?: string | null;
+  is_poll?: boolean;
   forwarded_from_name?: string | null;
   is_system: boolean;
   created_at: string;
@@ -64,7 +66,11 @@ export interface Chat {
   created_by?: string | null;
   is_private?: boolean;
   is_saved?: boolean;
+  rules?: string;
+  admins_only?: boolean;
   my_role?: ChatMember['role'];
+  can_pin?: boolean;
+  can_edit_info?: boolean;
   pinned_message_id?: string | null;
   pinned_message_ids?: string[];
   created_at: string;
@@ -81,6 +87,7 @@ export interface ChatPreference {
   archived_at: string | null;
   muted: boolean;
   marked_unread?: boolean;
+  sound?: 'default' | 'soft' | 'none';
 }
 
 export type ChatFilter = 'all' | 'direct' | 'group' | 'channel' | 'unread' | 'archived';

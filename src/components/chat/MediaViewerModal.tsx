@@ -10,6 +10,8 @@ import {
   Share2,
   FileText,
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { formatChatDate, formatMessageTime } from '@/lib/dateUtils';
 import { downloadMedia } from '@/lib/storage';
@@ -23,6 +25,9 @@ interface MediaViewerModalProps {
   caption?: string | null;
   fileName?: string | null;
   onClose: () => void;
+  onPrevious?: () => void;
+  onNext?: () => void;
+  positionLabel?: string;
 }
 
 export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
@@ -34,6 +39,9 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   caption,
   fileName,
   onClose,
+  onPrevious,
+  onNext,
+  positionLabel,
 }) => {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
@@ -55,10 +63,12 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
       if (e.key === 'Escape') onClose();
       if (e.key === '+' || e.key === '=') setZoomLevel((z) => Math.min(3, z + 0.5));
       if (e.key === '-') setZoomLevel((z) => Math.max(1, z - 0.5));
+      if (e.key === 'ArrowLeft') onPrevious?.();
+      if (e.key === 'ArrowRight') onNext?.();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, onPrevious, onNext]);
 
   if (!isOpen || !mediaUrl) return null;
 
@@ -162,6 +172,9 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
           }}
           className="flex-1 flex items-center justify-center p-2 sm:p-6 overflow-auto relative cursor-pointer"
         >
+          {onPrevious && <button type="button" aria-label="Предыдущее фото" className="absolute z-10 left-2 p-2 rounded-full bg-black/60 text-white" onClick={onPrevious}><ChevronLeft size={24} /></button>}
+          {onNext && <button type="button" aria-label="Следующее фото" className="absolute z-10 right-2 p-2 rounded-full bg-black/60 text-white" onClick={onNext}><ChevronRight size={24} /></button>}
+          {positionLabel && <span className="absolute z-10 bottom-2 text-white bg-black/60 rounded-full px-3 py-1 text-xs">{positionLabel}</span>}
           {isImage && isLoading && !hasError && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 pointer-events-none">
               <span className="w-8 h-8 border-3 border-[#FF7A00] border-t-transparent rounded-full animate-spin" />

@@ -180,6 +180,18 @@ button:focus-visible, a:focus-visible {
 }
 
 .chat-wallpaper { background: var(--canvas); }
+.wallpaper-sample { display: block; height: 65px; background: var(--canvas); }
+.wallpaper-plain, :root[data-wallpaper=plain] .chat-wallpaper { background: var(--surface); }
+.wallpaper-warm, :root[data-wallpaper=warm] .chat-wallpaper { background: #e7cdb5; }
+.dark .wallpaper-warm, :root.dark[data-wallpaper=warm] .chat-wallpaper { background: #2b1c17; }
+.wallpaper-dots, :root[data-wallpaper=dots] .chat-wallpaper { background-color: var(--canvas); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 20px 20px; }
+:root[data-accent=amber] { --orange: #ffa420; --accent: #965600; --sent: #ffe4b6; --selected: #ffedcd; }
+:root[data-accent=coral] { --orange: #ff633c; --accent: #b23a1f; --sent: #ffddd4; --selected: #ffebe6; }
+:root.dark[data-accent=amber] { --accent: #ffb84d; --sent: #72501e; --selected: #47371c; }
+:root.dark[data-accent=coral] { --accent: #ff957c; --sent: #783e33; --selected: #482d28; }
+:root[data-density=compact] .dialog-row { min-height: 54px; padding-block: 5px; }
+:root[data-density=comfortable] .dialog-row { min-height: 82px; padding-block: 14px; }
+.vozdux-emoji-picker.EmojiPickerReact { --epr-bg-color: var(--surface); --epr-text-color: var(--ink); --epr-category-label-bg-color: var(--surface); --epr-search-input-bg-color: var(--field); --epr-emoji-hover-color: var(--hover); --epr-hover-bg-color: var(--hover); --epr-highlight-color: var(--orange); --epr-picker-border-color: var(--line); }
 .conversation-header { border-bottom: 1px solid var(--line); padding-inline: 16px; }
 .conversation-header > button { color: var(--secondary); }
 .conversation-header > button[aria-expanded=true] { color: var(--accent); }

@@ -117,6 +117,19 @@ test('a delayed history response stays in its own chat', async () => {
   store.getState().stopSession();
 });
 
+test('chat previews for 60 dialogs load in four requests without per-chat lookups', async () => {
+  const { store, handlers, calls } = harness();
+  const chats = Array.from({ length: 60 }, (_, index) => chat('chat-' + index));
+  handlers.chat_members = () => ({ data: chats.map(item => ({ chat_id: item.id, role: 'member', chats: item })), error: null });
+  handlers.get_chat_list_details = ({ p_chat_ids }) => ({ data: p_chat_ids.map(id => ({ chat_id: id, last_message: row(id, 'last-' + id), other_user: { id: 'friend', display_name: 'Friend' } })), error: null });
+  await store.getState().fetchChats();
+  assert.equal(store.getState().chats.length, 60);
+  assert.ok(store.getState().chats.every(item => item.last_message && item.other_user));
+  assert.equal(calls.filter(call => call.table === 'messages').length, 0);
+  assert.equal(calls.length, 4);
+  store.getState().stopSession();
+});
+
 test('late responses from a logged-out account cannot populate another session', async () => {
   const { store, handlers, setUser } = harness();
   const pending = deferred();

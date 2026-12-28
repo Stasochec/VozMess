@@ -11,6 +11,19 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/')) {
+            if (id.includes('/@supabase/')) return 'supabase';
+            if (id.includes('/framer-motion/') || id.includes('/motion-dom/') || id.includes('/motion-utils/')) return 'motion';
+            if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+          }
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -56,7 +69,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
+        globIgnores: ['**/EmojiPicker-*.js', '**/deferredPicker-*.js'],
+        runtimeCaching: [{ urlPattern: /\/assets\/(EmojiPicker|deferredPicker)-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'emoji-catalog', expiration: { maxEntries: 4, maxAgeSeconds: 30 * 24 * 60 * 60 } } }],
       },
     }),
   ],

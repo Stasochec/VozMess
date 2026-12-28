@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Check, CheckCheck, Clock, Trash2, ZoomIn, FileText, Reply, MoreHorizontal } from 'lucide-react';
 import { Message, Profile } from '@/types';
 import { formatMessageTime, getRemainingTTL } from '@/lib/dateUtils';
@@ -8,6 +8,7 @@ import { RichMessageText } from './RichMessageText';
 import { messagePreview } from '@/lib/messagePreview';
 import { useMessageGesture } from '@/hooks/useMessageGesture';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { PollCard } from './PollCard';
 
 interface MessageBubbleProps {
   message: Message;
@@ -27,7 +28,8 @@ interface MessageBubbleProps {
     caption?: string | null,
     senderName?: string,
     createdAt?: string,
-    fileName?: string | null
+    fileName?: string | null,
+    messageId?: string
   ) => void;
   onOpenContextMenu?: (position: { x: number; y: number }, message: Message) => void;
   ownUsername?: string;
@@ -37,7 +39,7 @@ interface MessageBubbleProps {
   onJumpToMessage?: (id: string) => void;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({
+export const MessageBubble = React.memo(function MessageBubble({
   message,
   currentUserId,
   showSender = true,
@@ -56,7 +58,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   onSwipeReply,
   ownUsername,
   onMention,
-}) => {
+}: MessageBubbleProps) {
   const openMenu = (e: React.MouseEvent<HTMLElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     onOpenContextMenu?.(e.detail === 0 && !e.clientX && !e.clientY
@@ -68,20 +70,31 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const contentWithLinks = <RichMessageText text={message.content || ''} ownUsername={ownUsername}
     onMention={onMention} onSelect={isSelectMode ? () => onToggleSelect?.(message.id) : undefined} />;
   const [resolvedMediaUrl, setResolvedMediaUrl] = useState<string | null>(null);
-  const { fontSize } = useSettingsStore();
-
+  const [mediaFailed, setMediaFailed] = useState(false);
+  const fontSize = useSettingsStore(state => state.fontSize);
+  const mediaRef = useRef<HTMLDivElement>(null);
+  const [nearMedia, setNearMedia] = useState(false);
   useEffect(() => {
     if (!message.media_url) return;
+    const element = mediaRef.current;
+    if (!element || typeof IntersectionObserver === 'undefined') { setNearMedia(true); return; }
+    const observer = new IntersectionObserver(entries => { setNearMedia(entries.some(entry => entry.isIntersecting)); }, { rootMargin: '600px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [message.media_url]);
+
+  useEffect(() => {
+    if (!message.media_url || !nearMedia) return;
     let cancelled = false;
     const refresh = () => {
       void resolveMediaUrl(message.media_url, message.expires_at).then(url => {
-        if (!cancelled) setResolvedMediaUrl(url);
-      });
+        if (!cancelled) { setResolvedMediaUrl(url); setMediaFailed(!url); }
+      }).catch(() => { if (!cancelled) setMediaFailed(true); });
     };
     refresh();
     const timer = setInterval(refresh, 5 * 60 * 1000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [message.media_url, message.expires_at]);
+  }, [message.media_url, message.expires_at, nearMedia]);
 
   const isOutgoing = message.sender_id === currentUserId;
   const ttl = getRemainingTTL(message.expires_at, message.created_at);
@@ -236,6 +249,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
         {/* Media attachment */}
         {message.media_url && (
           <div
+            ref={mediaRef}
             onClick={(e) => {
               e.stopPropagation();
               if (isSelectMode) {
@@ -249,7 +263,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 message.content,
                 message.sender?.display_name,
                 message.created_at,
-                message.media_name
+                message.media_name,
+                message.id
               );
             }}
             className="mb-2 rounded-xl overflow-hidden cursor-pointer relative group/img bg-black/5 dark:bg-black/25 max-w-full"
@@ -260,7 +275,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 <FileText className="w-6 h-6 text-[#FF7A00]" />
                 <div className="min-w-0">
                   <span className="text-xs font-semibold block truncate">{message.media_name || 'Файл во вложении'}</span>
-                  <span className="text-[10px] text-zinc-400">{resolvedMediaUrl ? `${message.media_size != null ? formatFileSize(message.media_size) + ' · ' : ''}Открыть` : 'Вложение недоступно'}</span>
+                  <span className="text-[10px] text-zinc-400">{resolvedMediaUrl ? `${message.media_size != null ? formatFileSize(message.media_size) + ' · ' : ''}Открыть` : mediaFailed ? 'Вложение недоступно' : 'Загрузка вложения…'}</span>
                 </div>
               </div>
             ) : resolvedMediaUrl ? (
@@ -280,7 +295,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             ) : (
               <div className="p-3 flex items-center gap-2.5 bg-black/10 dark:bg-black/30 rounded-xl">
                 <FileText className="w-6 h-6 text-zinc-500" />
-                <span className="text-xs text-zinc-400">Вложение недоступно</span>
+                <span className="text-xs text-zinc-400">{mediaFailed ? 'Вложение недоступно' : 'Загрузка вложения…'}</span>
               </div>
             )}
           </div>
@@ -292,6 +307,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
             {contentWithLinks}
           </span>
         )}
+        {message.is_poll && !isSelectMode && <PollCard messageId={message.id} />}
         <div className="bubble-meta">
           {ttl.isUrgent && !ttl.expired && (
             <span
@@ -369,4 +385,4 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       </div>
     </div>
   );
-};
+});

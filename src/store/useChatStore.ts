@@ -21,7 +21,7 @@ const errorText = (error: unknown) =>
   typeof error === 'object' && error && 'message' in error ? String(error.message) : String(error);
 
 export const canPostInChat = (chat: Chat | undefined) => Boolean(chat &&
-  (chat.type !== 'channel' || chat.my_role === 'owner' || chat.my_role === 'admin'));
+  ((chat.type !== 'channel' && !chat.admins_only) || chat.my_role === 'owner' || chat.my_role === 'admin'));
 
 interface DraftRow {
   chat_id: string;
@@ -36,7 +36,7 @@ interface PendingDraft {
   changedAt: number;
 }
 
-const preferenceSelect = 'chat_id,pinned_at,archived_at,muted,marked_unread';
+const preferenceSelect = 'chat_id,pinned_at,archived_at,muted,marked_unread,sound';
 
 function restoreDraftCache(accountId: string): { server: Record<string, DraftRow>; pending: Record<string, PendingDraft> } {
   try {
@@ -94,7 +94,7 @@ interface ChatState {
   fetchChats: () => Promise<void>;
   fetchMessages: (chatId: string, older?: boolean) => Promise<void>;
   markChatRead: (chatId: string, messageId?: string) => Promise<boolean>;
-  sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null, attachment?: { name: string; size: number }) => boolean;
+  sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null, attachment?: { name: string; size: number; albumId?: string }) => boolean;
   retryMessage: (messageId: string) => Promise<void>;
   editMessage: (messageId: string, newContent: string) => Promise<boolean>;
   deleteMessage: (messageId: string) => Promise<boolean>;
@@ -245,7 +245,8 @@ export const useChatStore = create<ChatState>((set, get) => {
     if (seenIncoming.size > 500) seenIncoming.delete(seenIncoming.values().next().value!);
     if (get().chatPreferences[message.chat_id]?.muted) return;
     const settings = useSettingsStore.getState();
-    if (settings.soundEnabled) soundEffects.playIncoming();
+    const sound = get().chatPreferences[message.chat_id]?.sound;
+    if (settings.soundEnabled && sound !== 'none') soundEffects.playIncoming(sound === 'soft');
     if (!settings.desktopNotifications || (document.visibilityState === 'visible' && document.hasFocus() &&
       message.chat_id === get().activeChatId)) return;
     if ('Notification' in window && Notification.permission === 'granted') {
@@ -502,7 +503,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (!get().chats.length) set({ isLoadingChats: true });
       try {
         const [members, unread, preferences] = await Promise.all([
-          supabase.from('chat_members').select('chat_id, role, chats!chat_members_chat_id_fkey(*)').eq('user_id', accountId!),
+          supabase.from('chat_members').select('chat_id, role, can_pin, can_edit_info, chats!chat_members_chat_id_fkey(*)').eq('user_id', accountId!),
           supabase.rpc('get_unread_counts'),
           supabase.from('chat_preferences').select(preferenceSelect).eq('user_id', accountId!),
         ]);
@@ -510,9 +511,18 @@ export const useChatStore = create<ChatState>((set, get) => {
         if (unread.error) console.warn("Unread counts unavailable:", unread.error.message);
         const counts = new Map<string, number>((unread.data || []).map(
           (row: { chat_id: string; unread_count: number }) => [row.chat_id, Number(row.unread_count)]));
+        const chatIds = (members.data || []).map(item => item.chat_id);
+        const details = chatIds.length ? await supabase.rpc('get_chat_list_details', { p_chat_ids: chatIds }) : { data: [], error: null };
+        const previews = new Map<string, { last_message: Message | null; other_user: Profile | null }>(
+          (details.data || []).map((row: { chat_id: string; last_message: Message | null; other_user: Profile | null }) => [row.chat_id, row]));
         const chats = await Promise.all((members.data || []).map(async item => {
           const chat = (item as unknown as { chats: Chat }).chats;
           if (!chat) return null;
+          const preview = previews.get(chat.id);
+          if (preview) return {
+            ...chat, my_role: item.role, can_pin: item.can_pin, can_edit_info: item.can_edit_info, last_message: preview.last_message, other_user: preview.other_user || undefined,
+            unread_count: counts.get(chat.id) ?? get().chats.find(c => c.id === chat.id)?.unread_count ?? 0,
+          } as Chat;
           const [last, other] = await Promise.all([
             supabase.from('messages').select(messageWithSenderSelect).eq('chat_id', chat.id)
               .gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(1),
@@ -522,7 +532,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           if (last.error) throw last.error;
           if (other.error) console.warn("Could not resolve direct chat profile:", other.error.message);
           return {
-            ...chat, my_role: item.role, last_message: last.data?.[0] || null,
+            ...chat, my_role: item.role, can_pin: item.can_pin, can_edit_info: item.can_edit_info, last_message: last.data?.[0] || null,
             other_user: (other.data as unknown as { profiles: Profile } | null)?.profiles || undefined,
             unread_count: counts.get(chat.id) ?? get().chats.find(c => c.id === chat.id)?.unread_count ?? 0,
           } as Chat;
@@ -657,6 +667,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         id: crypto.randomUUID(), chat_id: chatId, sender_id: accountId!,
         content: content.trim() || null, media_url: mediaUrl || null, media_type: mediaType || null,
         media_name: attachment?.name || null, media_size: attachment?.size ?? null,
+        album_id: attachment?.albumId || null,
         is_system: false, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + lifetime).toISOString(),
         is_read: false, sender: useAuthStore.getState().profile || undefined, reply_to_id: replyToId || null,
         reply_to: reply ? { id: reply.id, content: reply.content, media_type: reply.media_type, sender: reply.sender } : null,
@@ -689,6 +700,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           id: message.id, chat_id: message.chat_id, sender_id: message.sender_id, content: message.content,
           media_url: message.media_url || null, media_type: message.media_type || null,
           ...(message.media_name ? { media_name: message.media_name, media_size: message.media_size } : {}),
+          ...(message.album_id ? { album_id: message.album_id } : {}),
           expires_at: message.expires_at, ...(message.reply_to_id ? { reply_to_id: message.reply_to_id } : {}),
         };
         let { data, error } = await supabase.from('messages').insert(payload).select(select).single();
@@ -798,7 +810,15 @@ export const useChatStore = create<ChatState>((set, get) => {
         reactions.push({ emoji: row.emoji, count: Number(row.count), reacted_by_me: row.reacted_by_me });
         byMessage.set(row.message_id, reactions);
       }
-      updateHistory(chatId, messages => messages.map(m => ({ ...m, reactions: byMessage.get(m.id) || [] })));
+      updateHistory(chatId, messages => messages.map(message => {
+        const reactions = byMessage.get(message.id) || [];
+        const previous = message.reactions || [];
+        if (previous.length === reactions.length && reactions.every((reaction, index) => {
+          const old = previous[index];
+          return old.emoji === reaction.emoji && old.count === reaction.count && old.reacted_by_me === reaction.reacted_by_me;
+        })) return message;
+        return { ...message, reactions };
+      }));
     },
 
     toggleReaction: async (messageId, emoji) => {

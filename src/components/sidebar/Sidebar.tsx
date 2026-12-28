@@ -26,6 +26,10 @@ import { UserBadges } from '@/components/ui/Badges';
 import { formatChatDate, getRemainingTTL } from '@/lib/dateUtils';
 import { Chat, ChatPreference } from '@/types';
 import { MessageSearchModal } from '@/components/chat/MessageSearchModal';
+import { useSettingsStore, ChatFolder } from '@/store/useSettingsStore';
+import { FolderEditor } from './FolderEditor';
+
+const emptyFolders: ChatFolder[] = [];
 
 interface SidebarProps {
   onOpenGodPanel: () => void;
@@ -43,6 +47,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { chats, activeChatId, setActiveChatId, searchQuery, setSearchQuery, activeFilter, setActiveFilter, isLoadingChats, error, fetchChats, clearError, connection, drafts, outbox, chatPreferences, setChatPreference, openSavedChat } =
     useChatStore();
   const { profile, signOut } = useAuthStore();
+  const folders = useSettingsStore(state => profile ? state.folders[profile.id] || emptyFolders : emptyFolders);
+  const setFolders = useSettingsStore(state => state.setFolders);
+  const [customFolderId, setCustomFolderId] = useState<string | null>(null);
+  const [folderEditorOpen, setFolderEditorOpen] = useState(false);
+  const customFolder = folders.find(folder => folder.id === customFolderId);
   const { theme, toggleTheme } = useThemeStore();
   const { isUserOnline } = usePresenceStore();
 
@@ -78,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   // Filter chats by folder tab and search query
   const filteredChats = chats.filter((chat) => {
+    if (customFolder && !customFolder.chatIds.includes(chat.id)) return false;
     if (Boolean(chatPreferences[chat.id]?.archived_at) !== (activeFilter === 'archived')) return false;
     if (activeFilter === 'unread' && !chat.unread_count && !chatPreferences[chat.id]?.marked_unread) return false;
     if (activeFilter === 'direct' && chat.type !== 'direct') return false;
@@ -142,7 +152,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           { id: 'unread', label: 'Непрочитанные', icon: CircleDot },
           { id: 'archived', label: 'Архив', icon: Archive },
         ] as const).map(tab => (
-          <button key={tab.id} onClick={() => setActiveFilter(tab.id)}
+          <button key={tab.id} onClick={() => { setCustomFolderId(null); setActiveFilter(tab.id); }}
             aria-pressed={activeFilter === tab.id} aria-label={tab.label} title={tab.label}>
             {'icon' in tab ? <tab.icon size={18} /> : tab.label}
             {activeFilter === tab.id && <motion.span className="folder-indicator" layoutId="folder-indicator"
@@ -150,6 +160,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         ))}
       </nav>
+      <div className="flex gap-2 items-center px-3 pb-1 overflow-x-auto text-xs border-b border-line">
+        {folders.map(folder => <button key={folder.id} type="button" aria-pressed={customFolderId === folder.id} onClick={() => { setActiveFilter('all'); setCustomFolderId(folder.id); }} className={'shrink-0 rounded-lg px-2 py-1 ' + (customFolderId === folder.id ? 'bg-orange-500/15 text-accent' : 'text-secondary')}>{folder.name}</button>)}
+        <button type="button" className="shrink-0 text-secondary px-2 py-1" onClick={() => setFolderEditorOpen(true)}>+ Папки</button>
+      </div>
+      {folderEditorOpen && profile && <FolderEditor chats={chats} folders={folders} onChange={next => setFolders(profile.id, next)} onClose={() => setFolderEditorOpen(false)} />}
       {connection !== 'online' && (
         <div className="px-3 py-1 text-center text-[11px] text-orange-500 bg-orange-500/10">
           {connection === 'offline' ? 'Нет подключения' : 'Подключение…'}
@@ -287,6 +302,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             { title: menuPref?.muted ? 'Включить уведомления' : 'Отключить уведомления', icon: menuPref?.muted ? Bell : BellOff, patch: { muted: !menuPref?.muted } },
             { title: menuPref?.marked_unread ? 'Снять отметку непрочитанного' : 'Пометить непрочитанным', icon: menuPref?.marked_unread ? CheckCheck : CircleDot, patch: { marked_unread: !menuPref?.marked_unread } },
           ].map(({ title, icon: Icon, patch }) => <button key={title} disabled={busy} onClick={() => void changePreference(patch)} className="w-full p-3 flex gap-3 items-center text-sm rounded-xl hover:bg-orange-500/10 disabled:opacity-50"><Icon className="w-4 h-4 text-orange-500" />{title}</button>)}
+          <label className="flex items-center justify-between gap-2 p-3 text-sm">Звук чата<select className="bg-field rounded-lg p-1" disabled={busy} value={menuPref?.sound || 'default'} onChange={event => void changePreference({ sound: event.target.value as ChatPreference['sound'] })}><option value="default">Обычный</option><option value="soft">Мягкий</option><option value="none">Без звука</option></select></label>
           {menuError && <p role="alert" className="p-2 text-xs text-rose-500">{menuError}</p>}
         </section>
       </div>}
@@ -309,8 +325,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <nav>
               <button onClick={() => { setIsDrawerOpen(false); onOpenSettings ? onOpenSettings('profile') : onOpenProfile(); }}><User />Мой профиль</button>
               <button onClick={() => { setIsDrawerOpen(false); void openSavedChat(); }}><Bookmark />Избранное</button>
-              <button onClick={() => { setIsDrawerOpen(false); setActiveFilter('archived'); }}><Archive />Архив</button>
-              <button onClick={() => { setIsDrawerOpen(false); setActiveFilter('unread'); }}><CircleDot />Непрочитанные</button>
+              <button onClick={() => { setIsDrawerOpen(false); setCustomFolderId(null); setActiveFilter('archived'); }}><Archive />Архив</button>
+              <button onClick={() => { setIsDrawerOpen(false); setCustomFolderId(null); setActiveFilter('unread'); }}><CircleDot />Непрочитанные</button>
               <button onClick={() => { setIsDrawerOpen(false); onOpenSettings ? onOpenSettings('notifications') : onOpenProfile(); }}><Settings />Настройки</button>
               <button onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</button>
               {isGod && <button onClick={() => { setIsDrawerOpen(false); onOpenGodPanel(); }}><Crown />Панель Бога</button>}

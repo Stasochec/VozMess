@@ -40,6 +40,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [startingChat, setStartingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
+  useEffect(() => {
+    setBlocked(false);
+    if (!isOpen || !user || !currentAuthUser || user.id === currentAuthUser.id) return;
+    let current = true;
+    supabase.from('blocked_users').select('blocked_id').eq('user_id', currentAuthUser.id).eq('blocked_id', user.id).maybeSingle().then(({ data, error }) => { if (current && !error) setBlocked(Boolean(data)); });
+    return () => { current = false; };
+  }, [isOpen, user?.id, currentAuthUser?.id]);
   const [commonGroups, setCommonGroups] = useState<Chat[]>([]);
   const [isLoadingGroups, setIsLoadingGroups] = useState(false);
 
@@ -219,7 +228,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             <div className="mt-4 w-full flex gap-2">
               <button
                 onClick={handleSendMessage}
-                disabled={startingChat}
+                disabled={startingChat || blocked}
                 className="flex-1 py-2.5 bg-brand-500 text-[#281705] font-semibold text-sm rounded-xl transition-all flex items-center justify-center gap-2"
               >
                 <MessageSquare className="w-4 h-4" />
@@ -227,6 +236,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               </button>
             </div>
           )}
+          {!isSelf && currentAuthUser && <button type="button" className="mt-3 text-sm text-rose-500" disabled={blockBusy} onClick={async () => {
+            if (!blocked && !window.confirm('Заблокировать личные сообщения от этого пользователя?')) return;
+            setBlockBusy(true); setChatError(null);
+            const result = blocked ? await supabase.from('blocked_users').delete().eq('user_id', currentAuthUser.id).eq('blocked_id', user.id) : await supabase.from('blocked_users').insert({ user_id: currentAuthUser.id, blocked_id: user.id });
+            if (result.error) setChatError('Не удалось изменить блокировку.'); else setBlocked(value => !value);
+            setBlockBusy(false);
+          }}>{blocked ? 'Разблокировать' : 'Заблокировать'}</button>}
         </div>
 
         {/* DETAILS BODY */}

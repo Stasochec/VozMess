@@ -13,6 +13,8 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { useMobileViewport } from '@/lib/useMobileViewport';
 import { Profile, Chat } from '@/types';
+import { useSettingsStore } from '@/store/useSettingsStore';
+import { useShallow } from 'zustand/react/shallow';
 
 const GodAdminPanel = lazy(() => import('@/components/admin/GodAdminPanel').then(module => ({ default: module.GodAdminPanel })));
 const ProfileModal = lazy(() => import('@/components/auth/ProfileModal').then(module => ({ default: module.ProfileModal })));
@@ -25,8 +27,11 @@ function MessengerScreen() {
   useMobileViewport();
   const { init: initAuth, user, isInitialLoading, recovery } = useAuthStore();
   const { fetchChats, startSession, stopSession, activeChatId, setActiveChatId, accountId } =
-    useChatStore();
+    useChatStore(useShallow(state => ({ fetchChats: state.fetchChats, startSession: state.startSession, stopSession: state.stopSession, activeChatId: state.activeChatId, setActiveChatId: state.setActiveChatId, accountId: state.accountId })));
   const { theme } = useThemeStore();
+  const wallpaper = useSettingsStore(state => state.wallpaper);
+  const accent = useSettingsStore(state => state.accent);
+  const density = useSettingsStore(state => state.density);
   const unreadCount = useChatStore(state => state.chats.reduce((total, chat) => total + (chat.unread_count || (state.chatPreferences[chat.id]?.marked_unread ? 1 : 0)), 0));
   const { initPresence, cleanupPresence } = usePresenceStore();
 
@@ -44,6 +49,12 @@ function MessengerScreen() {
   const [selectedGroupChat, setSelectedGroupChat] = useState<Chat | null>(null);
 
   // Sync theme attribute with documentElement
+  useEffect(() => {
+    document.documentElement.dataset.wallpaper = wallpaper;
+    document.documentElement.dataset.accent = accent;
+    document.documentElement.dataset.density = density;
+  }, [wallpaper, accent, density]);
+
   useEffect(() => {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#1c1d21' : '#ffffff');
     if (theme === 'dark') {
@@ -82,8 +93,31 @@ function MessengerScreen() {
 
   useEffect(() => {
     document.title = user && accountId === user.id && unreadCount ? `(${unreadCount > 999 ? '999+' : unreadCount}) Vozduxan` : 'Vozduxan';
+    if ('setAppBadge' in navigator) {
+      const badge = navigator as Navigator & { setAppBadge(count: number): Promise<void>; clearAppBadge(): Promise<void> };
+      if (user && accountId === user.id && unreadCount) void badge.setAppBadge(unreadCount).catch(() => {});
+      else void badge.clearAppBadge().catch(() => {});
+    }
     return () => { document.title = 'Vozduxan'; };
   }, [user?.id, accountId, unreadCount]);
+
+  useEffect(() => {
+    if (!user || accountId !== user.id || !('serviceWorker' in navigator)) return;
+    const open = async (chatId: string) => {
+      if (!/^[0-9a-f-]{36}$/i.test(chatId)) return;
+      if (!useChatStore.getState().chats.some(chat => chat.id === chatId)) await fetchChats();
+      if (useChatStore.getState().accountId === user.id && useChatStore.getState().chats.some(chat => chat.id === chatId)) {
+        useChatStore.getState().setActiveFilter(useChatStore.getState().chatPreferences[chatId]?.archived_at ? 'archived' : 'all');
+        setActiveChatId(chatId);
+      }
+    };
+    const url = new URL(window.location.href);
+    const chatId = url.searchParams.get('chat');
+    if (chatId) { url.searchParams.delete('chat'); window.history.replaceState(null, '', url); void open(chatId); }
+    const receive = (event: MessageEvent) => { if (event.data?.type === 'OPEN_CHAT') void open(event.data.chatId); };
+    navigator.serviceWorker.addEventListener('message', receive);
+    return () => navigator.serviceWorker.removeEventListener('message', receive);
+  }, [user?.id, accountId, fetchChats, setActiveChatId]);
 
   // Support Telegram-style group invite links (#group=<chat_id>)
   useEffect(() => {

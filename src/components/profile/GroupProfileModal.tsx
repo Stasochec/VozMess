@@ -36,6 +36,8 @@ interface GroupMemberRecord {
   role: 'owner' | 'admin' | 'member';
   joined_at: string;
   profile: Profile;
+  can_pin: boolean;
+  can_edit_info: boolean;
 }
 
 interface GroupProfileModalProps {
@@ -69,6 +71,8 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
   // Edit settings form state
   const [editTitle, setEditTitle] = useState(chat?.title || '');
   const [editDescription, setEditDescription] = useState(chat?.description || '');
+  const [editRules, setEditRules] = useState(chat?.rules || '');
+  const [adminsOnly, setAdminsOnly] = useState(Boolean(chat?.admins_only));
   const [editAvatarUrl, setEditAvatarUrl] = useState(chat?.avatar_url || '');
   const [editIsPrivate, setEditIsPrivate] = useState(chat?.is_private ?? false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
@@ -100,6 +104,8 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
         .select(`
           id,
           role,
+          can_pin,
+          can_edit_info,
           joined_at,
           profiles!chat_members_user_id_fkey(*)
         `)
@@ -133,6 +139,8 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
           return {
             id: item.id,
             role: item.role as 'owner' | 'admin' | 'member',
+            can_pin: item.can_pin !== false,
+            can_edit_info: item.can_edit_info !== false,
             joined_at: item.joined_at,
             profile: prof,
           };
@@ -151,6 +159,8 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
     if (isOpen && chat) {
       setEditTitle(chat.title || '');
       setEditDescription(chat.description || '');
+      setEditRules(chat.rules || '');
+      setAdminsOnly(Boolean(chat.admins_only));
       setEditAvatarUrl(chat.avatar_url || '');
       setEditIsPrivate(chat.is_private ?? false);
       setIsEditingSettings(false);
@@ -413,12 +423,16 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
         title: string;
         avatar_url: string | null;
         description?: string;
+        rules?: string;
+        admins_only?: boolean;
         is_private?: boolean;
         updated_at: string;
       } = {
         title: editTitle.trim(),
         avatar_url: editAvatarUrl.trim() || null,
         description: editDescription.trim(),
+        rules: editRules.trim(),
+        admins_only: adminsOnly,
         is_private: isChannel || editIsPrivate,
         updated_at: new Date().toISOString(),
       };
@@ -501,7 +515,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {!isEditingSettings && isAdmin && (
+            {!isEditingSettings && isAdmin && (isOwner || currentMember?.can_edit_info !== false) && (
               <button
                 onClick={() => setIsEditingSettings(true)}
                 className="p-2 rounded-xl text-secondary hover:text-accent hover:bg-[#FF7A00]/10 transition-colors"
@@ -649,6 +663,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                 </p>
               </div>
 
+              {chat.rules && <div className="p-3.5 rounded-2xl border border-line"><h3 className="text-sm font-semibold text-accent mb-1">Правила</h3><p className="text-sm whitespace-pre-wrap break-words">{chat.rules}</p></div>}
               {/* Telegram-style Invite link */}
               <div className="p-3.5 rounded-2xl bg-field border border-line space-y-2">
                 <div className="flex items-center justify-between">
@@ -792,6 +807,14 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
                         {/* Action buttons on member */}
                         <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
                           {/* Owner can toggle admin */}
+                          {isOwner && isMemberAdmin && <div className="flex flex-col gap-1 text-[11px] text-secondary">
+                            {(['can_pin','can_edit_info'] as const).map((permission,index) => <label key={permission} className="flex items-center gap-1"><input type="checkbox" checked={m[permission]} onChange={async event => {
+                              const checked = event.target.checked;
+                              const { data, error } = await supabase.rpc('set_admin_permissions', { p_chat_id: chat.id, p_member_id: m.id, p_can_pin: permission === 'can_pin' ? checked : m.can_pin, p_can_edit_info: permission === 'can_edit_info' ? checked : m.can_edit_info });
+                              if (!error && data) setMembers(previous => previous.map(member => member.id === m.id ? { ...member, [permission]: checked } : member));
+                              else window.alert('Не удалось изменить права администратора.');
+                            }} />{index === 0 ? 'Закреплять' : 'Редактировать'}</label>)}
+                          </div>}
                           {isOwner && !isMemberOwner && !isMe && (
                             <button
                               onClick={() => handleToggleAdmin(m)}
@@ -973,6 +996,8 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
               />
             </div>
 
+            <div className="space-y-2"><label className="block text-sm font-semibold">Правила</label><textarea rows={4} maxLength={5000} value={editRules} onChange={event => setEditRules(event.target.value)} className="w-full bg-field border border-line rounded-xl p-3 text-sm" placeholder="Правила для участников" /></div>
+            {!isChannel && <label className="flex justify-between items-center gap-2 text-sm"><span>Только администраторы могут писать</span><input type="checkbox" checked={adminsOnly} onChange={event => setAdminsOnly(event.target.checked)} /></label>}
             {/* Group Type (Public vs Private) */}
             {!isChannel && <div className="space-y-2">
               <label className="block text-sm font-semibold text-ink">Тип группы:</label>

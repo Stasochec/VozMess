@@ -11,6 +11,14 @@ export interface SettingsState {
   // Appearance & Chat
   fontSize: 'sm' | 'md' | 'lg';
   sendOnEnter: boolean;
+  wallpaper: 'default' | 'plain' | 'warm' | 'dots';
+  accent: 'orange' | 'amber' | 'coral';
+  density: 'normal' | 'compact' | 'comfortable';
+  folders: Record<string, ChatFolder[]>;
+  setWallpaper: (value: SettingsState['wallpaper']) => void;
+  setAccent: (value: SettingsState['accent']) => void;
+  setDensity: (value: SettingsState['density']) => void;
+  setFolders: (accountId: string, folders: ChatFolder[]) => void;
 
 
   // Actions
@@ -23,6 +31,8 @@ export interface SettingsState {
   clearCache: () => void;
 }
 
+export interface ChatFolder { id: string; name: string; chatIds: string[] }
+
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
@@ -33,6 +43,14 @@ export const useSettingsStore = create<SettingsState>()(
 
       fontSize: 'md',
       sendOnEnter: true,
+      wallpaper: 'default',
+      accent: 'orange',
+      density: 'normal',
+      folders: {},
+      setWallpaper: wallpaper => set({ wallpaper }),
+      setAccent: accent => set({ accent }),
+      setDensity: density => set({ density }),
+      setFolders: (accountId, folders) => set(state => ({ folders: { ...state.folders, [accountId]: folders } })),
 
 
       setSoundEnabled: (soundEnabled) => set({ soundEnabled }),

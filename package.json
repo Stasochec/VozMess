@@ -1,7 +1,7 @@
 {
   "name": "vozduxan-messenger",
   "private": true,
-  "version": "2.3.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,6 +14,7 @@
     "@fontsource-variable/golos-text": "6.0.0",
     "@supabase/supabase-js": "^2.49.1",
     "clsx": "^2.1.1",
+    "emoji-picker-react": "^5.8.0",
     "framer-motion": "^12.4.7",
     "lucide-react": "^0.475.0",
     "react": "^18.3.1",

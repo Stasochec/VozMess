@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import {
   ArrowLeft,
   ArrowDown,
@@ -45,9 +45,13 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { usePresenceStore } from '@/store/usePresenceStore';
 import { soundEffects } from '@/lib/soundUtils';
 import { formatLastSeen, formatMessageDay } from '@/lib/dateUtils';
-import { CHAT_MEDIA_BUCKET, buildMediaPath, MAX_ATTACHMENT_BYTES, mediaExtension, formatFileSize } from '@/lib/storage';
+import { CHAT_MEDIA_BUCKET, buildMediaPath, MAX_ATTACHMENT_BYTES, mediaExtension, formatFileSize, resolveMediaUrl } from '@/lib/storage';
 import { AnimatePresence, useReducedMotion } from 'framer-motion';
+import { CreatePoll } from './PollCard';
+import { ChannelComments } from './ChannelComments';
+import { ChartNoAxesColumn, MessageCircle } from 'lucide-react';
 
+const EmojiPicker = lazy(() => import('./EmojiPicker'));
 const typingChannelRemovals = new Map<string, Promise<unknown>>();
 
 interface ChatAreaProps {
@@ -97,6 +101,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const [editContent, setEditContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [extraFiles, setExtraFiles] = useState<File[]>([]);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [commentsMessage, setCommentsMessage] = useState<string | null>(null);
   const [forwardingMessages, setForwardingMessages] = useState<Message[] | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -126,6 +133,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     senderName?: string;
     createdAt?: string;
     fileName?: string | null;
+    messageId?: string;
   } | null>(null);
 
   // Context Menu State (Telegram PKM / Mobile Tap)
@@ -171,15 +179,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const pinnedMessage = pinnedMessages[pinIndex % Math.max(1, pinnedMessages.length)];
   const mentionMatch = inputContent.slice(0, cursorPosition).match(/(?:^|\s)@([a-zA-Z0-9_]{0,24})$/);
   const mentionSuggestions = mentionMatch ? (activeChat?.type === 'direct' && activeChat.other_user ? [activeChat.other_user] : mentionMembers).filter(p => !p.is_hidden && p.id !== user?.id && p.username.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 6) : [];
-  const canPin = activeChat?.type === 'direct' || activeChat?.my_role === 'owner' || activeChat?.my_role === 'admin';
+  const canPin = activeChat?.type === 'direct' || activeChat?.my_role === 'owner' || (activeChat?.my_role === 'admin' && activeChat.can_pin !== false);
 
-  const jumpToMessage = (id: string) => {
+  const jumpToMessage = useCallback((id: string) => {
     const target = document.getElementById('message-' + id);
     if (!target) { if (activeChatId) openMessage(activeChatId, id); return; }
     atBottomRef.current = false;
     setHighlightedMessageId(id);
     target.scrollIntoView({ block: 'center', behavior: scrollBehavior });
-  };
+  }, [activeChatId, openMessage, scrollBehavior]);
 
   useEffect(() => {
     if (!messageTarget || messageTarget.chatId !== activeChatId) return;
@@ -210,7 +218,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   useEffect(() => {
     setIsSelectMode(false);
     setSelectedMessageIds(new Set());
+    setShowEmojiPicker(false);
+    setPollOpen(false);
+    setCommentsMessage(null);
+    setExtraFiles([]);
   }, [activeChatId]);
+
+  useEffect(() => {
+    if (!showEmojiPicker) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowEmojiPicker(false); };
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [showEmojiPicker]);
 
   // Escape key exits selection mode
   useEffect(() => {
@@ -419,14 +438,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     requestAnimationFrame(() => { textareaRef.current?.focus(); textareaRef.current?.setSelectionRange(caret, caret); });
   };
 
-  const openMention = async (username: string) => {
+  const openMention = useCallback(async (username: string) => {
     const member = mentionMembers.find(p => p.username.toLowerCase() === username) ||
       (activeChat?.other_user?.username.toLowerCase() === username ? activeChat.other_user : undefined);
     if (member && !member.is_hidden) { onOpenUserProfile?.(member); return; }
     if (!isSupabaseConfigured()) return;
     const { data, error } = await supabase.from('profiles').select('*').eq('username', username).maybeSingle();
     if (mountedRef.current && !error && data && !data.is_hidden) onOpenUserProfile?.(data);
-  };
+  }, [mentionMembers, activeChat?.other_user, onOpenUserProfile]);
 
   const formatSelection = (marker: string) => {
     const input = textareaRef.current;
@@ -485,11 +504,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (file) {
-      processSelectedFile(file);
+    selectFiles(files);
+  };
+
+  const selectFiles = (files: File[]) => {
+    if (!files.length || uploadingRef.current || !canPost) return;
+    if (files.length > 10 || files.some(file => file.size > MAX_ATTACHMENT_BYTES)) {
+      setUploadErrorMsg('Можно выбрать до 10 файлов по 25 МБ.'); return;
     }
+    setExtraFiles(files.slice(1));
+    void processSelectedFile(files[0]);
   };
 
   const handleClearAttachment = () => {
@@ -499,6 +525,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       URL.revokeObjectURL(previewUrl);
     }
     setSelectedFile(null);
+    setExtraFiles([]);
     setPreviewUrl(null);
     setCompressionInfo(null);
     setUploadErrorMsg(null);
@@ -515,6 +542,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         const file = items[i].getAsFile();
         if (file) {
           e.preventDefault();
+          setExtraFiles([]);
           processSelectedFile(file);
           break;
         }
@@ -536,10 +564,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDraggingOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      processSelectedFile(file);
-    }
+    selectFiles(Array.from(e.dataTransfer.files || []));
   };
 
   // Textarea auto-resize
@@ -568,11 +593,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
 
   // Context Menu Actions
-  const handleStartReply = (msg: Message) => {
+  const handleStartReply = useCallback((msg: Message) => {
     setReplyingMessage(msg);
     setEditingMessage(null);
     textareaRef.current?.focus();
-  };
+  }, []);
 
   const handleStartEdit = (msg: Message) => {
     setEditingMessage(msg);
@@ -587,7 +612,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setSelectedMessageIds(new Set([msg.id]));
   };
 
-  const handleToggleSelect = (messageId: string) => {
+  const handleToggleSelect = useCallback((messageId: string) => {
     setSelectedMessageIds((prev) => {
       const next = new Set(prev);
       if (next.has(messageId)) {
@@ -597,7 +622,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       }
       return next;
     });
-  };
+  }, []);
+
+  const openMedia = useCallback((url: string, type?: string | null, caption?: string | null, senderName?: string, createdAt?: string, fileName?: string | null, messageId?: string) => {
+    setViewingMedia({ url, type, caption, senderName, createdAt, fileName, messageId });
+  }, []);
+  const openContextMenu = useCallback((position: { x: number; y: number }, message: Message) => setContextMenu({ message, position }), []);
 
   const handleExitSelectMode = () => {
     setIsSelectMode(false);
@@ -674,26 +704,29 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         }
         return;
       }
-      let mediaUrl: string | undefined;
-      let mediaType: string | undefined;
+      const uploaded: { path: string; file: File; type: string }[] = [];
       if (selectedFile) {
         if (!navigator.onLine) {
           setUploadErrorMsg('Для отправки вложения нужно подключение к интернету.');
           return;
         }
-        const fileExt = mediaExtension(selectedFile.name);
-        const filePath = buildMediaPath(chatId, user.id, crypto.randomUUID() + '.' + fileExt);
-        const { error: uploadError } = await supabase.storage.from(CHAT_MEDIA_BUCKET).upload(filePath, selectedFile, {
-          contentType: selectedFile.type || 'application/octet-stream', upsert: false,
-        });
-        if (uploadError) throw uploadError;
-        mediaUrl = filePath;
-        mediaType = /^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(selectedFile.type) ? 'image' : 'file';
+        try {
+          for (const file of [selectedFile, ...extraFiles]) {
+            const path = buildMediaPath(chatId, user.id, crypto.randomUUID() + '.' + mediaExtension(file.name));
+            const { error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false });
+            if (error) throw error;
+            uploaded.push({ path, file, type: /^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(file.type) ? 'image' : 'file' });
+          }
+        } catch (error) {
+          if (uploaded.length) await supabase.storage.from(CHAT_MEDIA_BUCKET).remove(uploaded.map(item => item.path));
+          throw error;
+        }
       }
       if (useAuthStore.getState().user?.id !== user.id) return;
-      if (!sendMessage(chatId, content, mediaUrl, mediaType, replyingMessage?.id, selectedFile ? {
-        name: selectedFile.name.slice(0, 255), size: selectedFile.size,
-      } : undefined)) {
+      const albumId = uploaded.length > 1 ? crypto.randomUUID() : undefined;
+      const queued = uploaded.length ? uploaded.every((item, index) => sendMessage(chatId, index === 0 ? content : '', item.path, item.type, index === 0 ? replyingMessage?.id : undefined, { name: item.file.name.slice(0, 255), size: item.file.size, albumId })) : sendMessage(chatId, content, undefined, undefined, replyingMessage?.id);
+      if (!queued) {
+        if (uploaded.length) await supabase.storage.from(CHAT_MEDIA_BUCKET).remove(uploaded.map(item => item.path));
         if (mountedRef.current) setUploadErrorMsg('Не удалось поставить сообщение в очередь.');
         return;
       }
@@ -716,6 +749,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape' && showEmojiPicker) { setShowEmojiPicker(false); return; }
     if (sendOnEnter) {
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault();
@@ -762,7 +796,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const memberLabel = activeChat.type === 'channel'
     ? (plural === 'one' ? 'подписчик' : plural === 'few' ? 'подписчика' : 'подписчиков')
     : (plural === 'one' ? 'участник' : plural === 'few' ? 'участника' : 'участников');
-  const quickEmojis = ['🙂', '😂', '🥰', '😅', '😎', '🥹', '😭', '🙃', '🤔', '😮', '❤️', '🧡', '👍', '👎', '👏', '🤝', '🙏', '👋', '🔥', '🎉'];
+
+  const photos = viewingMedia ? messages.filter(message => message.media_type === 'image' && message.media_url && Date.parse(message.expires_at) > Date.now()) : [];
+  const photoIndex = photos.findIndex(message => message.id === viewingMedia?.messageId);
+  const openPhoto = async (index: number) => {
+    const message = photos[index];
+    if (!message || !viewingMedia) return;
+    const sourceId = viewingMedia.messageId;
+    const url = await resolveMediaUrl(message.media_url, message.expires_at);
+    if (!url || !mountedRef.current) return;
+    setViewingMedia(current => current?.messageId === sourceId ? {
+      url, type: message.media_type, caption: message.content, senderName: message.sender?.display_name,
+      createdAt: message.created_at, fileName: message.media_name, messageId: message.id,
+    } : current);
+  };
 
   return (
     <main
@@ -942,6 +989,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               <React.Fragment key={msg.id}>
                 {(!previous || !sameDay(previous,msg)) && <div className="flex justify-center py-3"><span className="day-label">{formatMessageDay(msg.created_at)}</span></div>}
                 <div id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
+            {msg.album_id && previous?.album_id !== msg.album_id && <p className="text-xs text-secondary px-4 mb-1">Фото и файлы · альбом</p>}
             <MessageBubble
               showSender={activeChat.type !== "direct" && (!previous || !sameGroup(previous,msg))}
               groupedWithNext={Boolean(next && sameGroup(msg,next))}
@@ -950,7 +998,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               isSelectMode={isSelectMode}
               isSelected={selectedMessageIds.has(msg.id)}
               ownUsername={profile?.username}
-              onMention={username => void openMention(username)}
+              onMention={openMention}
               onToggleSelect={handleToggleSelect}
               onDelete={deleteMessage}
               onRetry={retryMessage}
@@ -958,12 +1006,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onToggleReaction={toggleReaction}
               onJumpToMessage={jumpToMessage}
               onOpenUserProfile={onOpenUserProfile}
-              onOpenMedia={(url, type, caption, senderName, createdAt, fileName) =>
-                setViewingMedia({ url, type, caption, senderName, createdAt, fileName })
-              }
+              onOpenMedia={openMedia}
               onSwipeReply={canPost ? handleStartReply : undefined}
-              onOpenContextMenu={(position, message) => setContextMenu({ message, position })}
+              onOpenContextMenu={openContextMenu}
             />
+            {activeChat.type === 'channel' && !msg.is_system && !msg.delivery_status && <button type="button" className="text-xs text-accent flex items-center gap-1 px-4 py-1" onClick={() => setCommentsMessage(msg.id)}><MessageCircle size={15} /> Комментарии</button>}
                 </div>
               </React.Fragment>
             );
@@ -1034,7 +1081,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               /> : <FileText className="w-12 h-12 text-orange-500 shrink-0 p-2 bg-orange-500/10 rounded-xl" />}
               <div className="min-w-0">
                 <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 block truncate">
-                  {selectedFile?.name || 'Фото готово к отправке'}
+                  {extraFiles.length ? `${extraFiles.length + 1} вложений` : selectedFile?.name || 'Фото готово к отправке'}
                 </span>
                 {!compressionInfo && selectedFile && <span className="text-[13px] text-zinc-400">{formatFileSize(selectedFile.size)}</span>}
                 {compressionInfo && (
@@ -1076,6 +1123,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>
           <button
             onClick={() => setReplyingMessage(null)}
+            type="button"
+            title="Отменить ответ"
+            aria-label="Отменить ответ"
             className="p-1 rounded text-zinc-400 hover:text-white"
           >
             <X className="w-4 h-4" />
@@ -1108,20 +1158,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       )}
 
       {/* 7. EMOJI PICKER POPUP (MOBILE ADAPTED) */}
-      {showEmojiPicker && (
-        <div className="emoji-panel pop-in absolute bottom-16 left-3 right-3 sm:left-auto sm:right-20 p-3 bg-white dark:bg-[#1E1E26] border border-zinc-200 dark:border-zinc-700 rounded-2xl shadow-2xl z-30 flex gap-2.5 flex-wrap justify-center sm:justify-start max-w-xs mx-auto">
-          {quickEmojis.map((emoji) => (
-            <button
-              key={emoji}
-              onClick={() => {
-                updateInput(inputContent + emoji);
-                setShowEmojiPicker(false);
-              }}
-              className="text-xl hover:scale-125 active:scale-95 transition-transform p-1 cursor-pointer"
-            >
-              {emoji}
-            </button>
-          ))}
+      {showEmojiPicker && canPost && !isSelectMode && (
+        <div className="emoji-panel pop-in absolute bottom-16 left-3 right-3 sm:left-auto sm:right-20 bg-surface rounded-2xl shadow-xl z-30 w-auto sm:w-[350px]">
+          <Suspense fallback={<div className="p-4 text-sm text-secondary">Загрузка эмодзи…</div>}>
+            <EmojiPicker onSelect={emoji => {
+              const start = textareaRef.current?.selectionStart ?? cursorPosition;
+              const end = textareaRef.current?.selectionEnd ?? start;
+              const text = inputContent.slice(0, start) + emoji + inputContent.slice(end);
+              if (text.length > 100000) return;
+              updateInput(text);
+              const caret = start + emoji.length;
+              setCursorPosition(caret);
+              requestAnimationFrame(() => textareaRef.current?.setSelectionRange(caret, caret));
+            }} />
+          </Suspense>
         </div>
       )}
 
@@ -1195,7 +1245,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </footer>
       ) : !canPost ? (
         <footer className="p-4 text-center bg-white dark:bg-[#18181C] border-t border-zinc-500/15 text-zinc-500 dark:text-zinc-400 text-xs flex items-center justify-center gap-2">
-          <Megaphone className="w-4 h-4 text-orange-500" /> Публикации доступны администраторам канала
+          <Megaphone className="w-4 h-4 text-orange-500" /> Писать могут только администраторы
         </footer>
       ) : (
         <footer className="composer">
@@ -1216,6 +1266,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <div className="composer-line">
             <input
               type="file"
+              multiple
               ref={fileInputRef}
               onChange={handleFileChange}
               className="hidden"
@@ -1228,6 +1279,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             >
               <Paperclip className="w-5 h-5" />
             </button>
+            <button type="button" className="tool" title="Создать опрос" aria-label="Создать опрос" onClick={() => setPollOpen(true)}><ChartNoAxesColumn size={20} /></button>
 
             {/* Text input with Paste support and Auto-resize */}
             <div className="flex-1 min-w-0 flex items-end gap-1">
@@ -1256,6 +1308,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 onMouseDown={e => e.preventDefault()} onClick={() => setShowFormatting(value => !value)}><Type size={20} /></button>
               <button
                 type="button"
+                onMouseDown={event => event.preventDefault()}
                 onClick={() => setShowEmojiPicker((prev) => !prev)}
                 className="tool" aria-expanded={showEmojiPicker}
                 title="Эмодзи"
@@ -1296,6 +1349,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           senderName={viewingMedia.senderName}
           createdAt={viewingMedia.createdAt}
           fileName={viewingMedia.fileName}
+          onPrevious={photoIndex > 0 ? () => void openPhoto(photoIndex - 1) : undefined}
+          onNext={photoIndex >= 0 && photoIndex < photos.length - 1 ? () => void openPhoto(photoIndex + 1) : undefined}
+          positionLabel={photoIndex >= 0 ? `${photoIndex + 1} / ${photos.length}` : undefined}
           onClose={() => setViewingMedia(null)}
         />
       )}
@@ -1329,6 +1385,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       </AnimatePresence>
       {forwardingMessages && <ForwardMessageModal messages={forwardingMessages} onClose={() => setForwardingMessages(null)} onSuccess={handleExitSelectMode} />}
       {showAttachments && <MessageSearchModal chatId={activeChat.id} onClose={() => setShowAttachments(false)} />}
+      {pollOpen && <CreatePoll chatId={activeChat.id} onClose={() => setPollOpen(false)} onCreated={() => void fetchMessages(activeChat.id)} />}
+      {commentsMessage && <ChannelComments messageId={commentsMessage} isAdmin={activeChat.my_role === 'owner' || activeChat.my_role === 'admin'} onClose={() => setCommentsMessage(null)} />}
     </main>
   );
 };

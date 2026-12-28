@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import {
   CornerUpLeft,
@@ -15,6 +15,8 @@ import {
 import { Message } from '@/types';
 import { formatMessageDay, formatMessageTime } from '@/lib/dateUtils';
 import { resolveMediaUrl, downloadMedia } from '@/lib/storage';
+
+const EmojiPicker = lazy(() => import('./EmojiPicker'));
 
 interface MessageContextMenuProps {
   message: Message;
@@ -55,15 +57,14 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
 
   const [expanded, setExpanded] = useState(false);
   const reactions = ['👍', '❤️', '🔥', '😂', '😮', '😢'];
-  const moreReactions = ['👎', '🧡', '🎉', '🤔', '👏', '🙏', '🥰', '😎', '😡', '🤯', '💯', '👀', '🤝', '💔', '💀', '✨', '🏆', '🍊'];
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [onClose]);
 
   const handleCopyText = () => {
@@ -117,7 +118,8 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
           position: 'fixed',
           left: `clamp(12px, ${position.x}px, 100vw - 276px)`,
           top: `clamp(12px, ${position.y}px, 100dvh - 465px)`,
-          width: 'min(264px, 100vw - 24px)',
+          width: expanded ? 'min(350px, 100vw - 24px)' : 'min(264px, 100vw - 24px)',
+          ...(expanded ? { left: `clamp(12px, ${position.x}px, 100vw - 362px)` } : {}),
           maxHeight: 'min(453px, 100dvh - 24px)',
         }}
         className="message-actions overflow-y-auto overscroll-contain z-[91] rounded-2xl shadow-lg bg-surface text-ink"
@@ -140,13 +142,10 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
           <button type="button" aria-label="Больше реакций" aria-expanded={expanded} className="text-secondary h-11 text-xl"
             onClick={() => setExpanded(value => !value)}>{expanded ? '−' : '+'}</button>
         </div>
-        {expanded && <div className="grid grid-cols-6 p-1 border-b border-line slide-in">
-          {moreReactions.map(emoji => <button key={emoji} type="button" title={`Реакция ${emoji}`}
-            aria-pressed={message.reactions?.some(r => r.emoji === emoji && r.reacted_by_me) || false}
-            className="h-11 text-xl hover:bg-hover rounded-lg"
-            onClick={() => { onReact?.(message, emoji); onClose(); }}>{emoji}</button>)}
-        </div>}
-        <div className="py-1.5">
+        {expanded && <Suspense fallback={<div className="p-4 text-sm text-secondary">Загрузка реакций…</div>}>
+          <EmojiPicker onSelect={emoji => { onReact?.(message, emoji); onClose(); }} />
+        </Suspense>}
+        {!expanded && <div className="py-1.5">
           {/* Ответить */}
           {onReply && <button
             type="button"
@@ -263,7 +262,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
               {formatMessageDay(message.created_at)} в {formatMessageTime(message.created_at)}
             </span>
           </div>
-        </div>
+        </div>}
       </motion.div>
     </motion.div>
   );

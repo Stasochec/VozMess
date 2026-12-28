@@ -52,7 +52,7 @@ class SoundController {
   }
 
   // Pleasant two-tone incoming chime (like Telegram incoming bubble)
-  playIncoming() {
+  playIncoming(soft = false) {
     try {
       const ctx = this.getContext();
       if (!ctx) return;
@@ -60,10 +60,10 @@ class SoundController {
       const gain = ctx.createGain();
 
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(620, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(920, ctx.currentTime + 0.12);
+      osc.frequency.setValueAtTime(soft ? 420 : 620, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(soft ? 540 : 920, ctx.currentTime + 0.12);
 
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.setValueAtTime(soft ? 0.035 : 0.08, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
 
       osc.connect(gain);

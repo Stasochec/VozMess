@@ -279,6 +279,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async () => {
     try {
+      await import('@/lib/push').then(module => module.disablePush()).catch(() => {});
       await supabase.auth.signOut();
     } finally {
       set({ user: null, profile: null, session: null });

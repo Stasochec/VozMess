@@ -31,6 +31,9 @@ import { UserBadges } from '@/components/ui/Badges';
 import { UsernameInput } from '@/components/ui/UsernameInput';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { formatChatDate } from '@/lib/dateUtils';
+import { PushSettings } from './PushSettings';
+import { PrivacyTools } from './PrivacyTools';
+import { AppearanceOptions } from './AppearanceOptions';
 
 type SettingsTab = 'profile' | 'notifications' | 'privacy' | 'appearance' | 'storage';
 
@@ -530,6 +533,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
+            {activeTab === 'notifications' && <div className="max-w-lg mt-4"><PushSettings preview={notificationPreview} /></div>}
             {/* 3. TAB: PRIVACY & SECURITY */}
             {activeTab === 'privacy' && (
               <div className="space-y-5 max-w-lg">
@@ -582,6 +586,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {privacyError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">{privacyError}</p>}
+                {user && <PrivacyTools accountId={user.id} />}
                 <div className="p-4 rounded-2xl bg-field border border-line space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -760,6 +765,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
+            {activeTab === 'appearance' && <div className="max-w-lg mt-4"><AppearanceOptions /></div>}
             {/* 5. TAB: DATA & STORAGE */}
             {activeTab === 'storage' && (
               <div className="space-y-4 max-w-lg">
