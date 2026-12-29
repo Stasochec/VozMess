@@ -4,7 +4,7 @@ import { customEmojiPattern, customEmojiUrl, getCustomEmoji } from '@/lib/custom
 export function EmojiGlyph({ token, large = false }: { token: string; large?: boolean }) {
   const emoji = getCustomEmoji(token);
   if (!emoji) return <>{token}</>;
-  return <img className={large ? 'custom-emoji custom-emoji-large' : 'custom-emoji'} src={customEmojiUrl(emoji.id)} alt={emoji.fallback} title={emoji.name + ' · Vozdux++'} width={large ? 44 : 24} height={large ? 44 : 24} loading="lazy" draggable={false} />;
+  return <img className={large ? 'custom-emoji custom-emoji-large' : 'custom-emoji'} src={customEmojiUrl(emoji.id)} alt={emoji.fallback} title={emoji.name + ' · V++'} width={large ? 44 : 24} height={large ? 44 : 24} loading="lazy" draggable={false} />;
 }
 
 export function InlineEmojiText({ text, large = false }: { text: string; large?: boolean }) {

@@ -141,6 +141,15 @@ button:focus-visible, a:focus-visible {
 }
 .dialog-main p.text-sm:not(.font-semibold), .dialog-time { color: var(--secondary); }
 .dialog-time { white-space: nowrap; font-size: 12px; }
+.vplus-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drawer .vplus-badge svg { width: auto; height: auto; }
+.vplus-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 24px), 460px); max-height: min(88dvh, var(--screen-height, 100dvh)); }
+.vplus-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.vplus-emoji-preview .custom-emoji { width: 36px; height: 36px; }
+@media (prefers-reduced-motion: no-preference) {
+  .vplus-dialog[open] { animation: vplus-appear 180ms ease-out; }
+  @keyframes vplus-appear { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+}
 .row-actions { width: 32px; border-radius: 10px; color: var(--muted); }
 .unread-count {
   display: grid;

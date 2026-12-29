@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import { Crown, Shield, EyeOff } from 'lucide-react';
 import { UserRole } from '@/types';
 
@@ -28,32 +28,38 @@ export const VerifiedBadge: React.FC<{ size?: number; className?: string }> = ({
 };
 
 // 2. VOZDUX++ BADGE
-export const VozduxPlusBadge: React.FC<{ size?: number; className?: string }> = ({
+export const VozduxPlusInfoContext = createContext<(() => void) | null>(null);
+
+export const VozduxPlusBadge: React.FC<{ size?: number; className?: string; interactive?: boolean }> = ({
   size = 18,
   className = '',
+  interactive = false,
 }) => {
-  return (
-    <span
-      title="Подписка Vozdux++"
-      role="img"
-      aria-label="Подписка Vozdux++"
-      className={`inline-flex items-center justify-center flex-shrink-0 align-middle ${className}`}
-      style={{ width: size, height: size }}
-    >
+  const openInfo = useContext(VozduxPlusInfoContext);
+  const icon = (
       <svg
         viewBox="0 0 24 24"
         width={size}
         height={size}
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
       >
         <path d="M9 1.5h8.5L23 7l-2 10-6 5.5H6.5L1 17 3 7Z" fill="#B8490B" />
         <path d="M9 1.5h8.5L23 7l-2.2 8.5-6 5H6.5L1 15l2-8Z" fill="#FF7A00" />
         <path d="m9 2.8-4.8 4.4-1.5 6.3L12 3.6h5.2l-1.5-.8Z" fill="#FFC36E" />
         <path d="M8.7 8.2v8.3m-4.1-4.15h8.2M16.4 5.2v7.4m-3.7-3.7h7.4" stroke="#FFF9EE" strokeWidth="2.25" strokeLinecap="round" />
       </svg>
-    </span>
   );
+  if (interactive && openInfo) return (
+    <button type="button" aria-label="О подписке V++" title="О подписке V++"
+      className={`vplus-badge inline-flex items-center justify-center shrink-0 align-middle rounded-md transition-transform hover:scale-110 active:scale-95 relative z-20 ${className}`}
+      style={{ width: size + 8, height: size + 8, margin: -4 }}
+      onClick={event => { event.stopPropagation(); openInfo(); }}>
+      {icon}
+    </button>
+  );
+  return <span aria-hidden="true" className={`inline-flex items-center justify-center shrink-0 align-middle ${className}`} style={{ width: size, height: size }}>{icon}</span>;
 };
 
 // 3. GOD / OWNER / MODERATOR BADGE
@@ -130,6 +136,7 @@ interface UserBadgesProps {
   customTitle?: string | null;
   showRoleText?: boolean;
   className?: string;
+  interactive?: boolean;
 }
 
 export const UserBadges: React.FC<UserBadgesProps> = ({
@@ -141,6 +148,7 @@ export const UserBadges: React.FC<UserBadgesProps> = ({
   customTitle = null,
   showRoleText = false,
   className = '',
+  interactive = true,
 }) => {
   const isGod = role === 'owner';
 
@@ -150,7 +158,7 @@ export const UserBadges: React.FC<UserBadgesProps> = ({
         <RoleBadge role={isGod ? 'owner' : role} username={username} showText={showRoleText} />
       )}
       {(isVerified || isGod) && <VerifiedBadge size={16} />}
-      {(hasVozduxPlus || isGod) && <VozduxPlusBadge size={16} />}
+      {(hasVozduxPlus || isGod) && <VozduxPlusBadge size={16} interactive={interactive} />}
       {isHidden && <HiddenBadge />}
       {customTitle && <CustomTitleBadge title={customTitle} />}
     </div>

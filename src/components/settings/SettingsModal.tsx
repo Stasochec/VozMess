@@ -16,26 +16,29 @@ import {
   Sun,
   Volume2,
   Clock,
-  Sparkles,
   ExternalLink,
   ChevronRight,
   HelpCircle,
   FileText,
   Ghost,
+  Info,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { Avatar } from '@/components/ui/Avatar';
-import { UserBadges } from '@/components/ui/Badges';
+import { UserBadges, VozduxPlusBadge } from '@/components/ui/Badges';
 import { UsernameInput } from '@/components/ui/UsernameInput';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { formatChatDate } from '@/lib/dateUtils';
 import { PushSettings } from './PushSettings';
 import { PrivacyTools } from './PrivacyTools';
 import { AppearanceOptions } from './AppearanceOptions';
+import { PlusBenefits } from './PlusBenefits';
+import { Logo } from '@/components/ui/Logo';
+import { version as appVersion } from '../../../package.json';
 
-type SettingsTab = 'profile' | 'notifications' | 'privacy' | 'appearance' | 'storage';
+type SettingsTab = 'profile' | 'notifications' | 'privacy' | 'appearance' | 'storage' | 'plus' | 'build';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -216,6 +219,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     { id: 'privacy' as SettingsTab, label: 'Конфиденциальность', icon: Shield },
     { id: 'appearance' as SettingsTab, label: 'Оформление и чаты', icon: Palette },
     { id: 'storage' as SettingsTab, label: 'Память и данные', icon: HardDrive },
+    { id: 'plus' as SettingsTab, label: 'О V++', icon: VozduxPlusBadge },
+    { id: 'build' as SettingsTab, label: 'Версия сборки', icon: Info },
   ];
 
   return (
@@ -627,7 +632,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {!canUseGhostMode && (
                     <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-accent text-[13px] leading-relaxed">
-                      Режим невидимки доступен пользователям Vozdux++ и владельцу сервиса.
+                      Режим невидимки доступен подписчикам V++ и владельцу сервиса.
                     </div>
                   )}
 
@@ -766,6 +771,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {activeTab === 'appearance' && <div className="max-w-lg mt-4"><AppearanceOptions /></div>}
+            {activeTab === 'plus' && <PlusBenefits />}
+            {activeTab === 'build' && (
+              <div className="space-y-4 max-w-lg">
+                <div className="flex items-center gap-4 p-4 rounded-2xl bg-field border border-line">
+                  <Logo size="xl" variant="icon-only" />
+                  <div className="min-w-0">
+                    <h2 className="text-xl font-semibold">Vozduxan</h2>
+                    <p className="text-sm text-secondary">Web / PWA</p>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-field border border-line">
+                  <p className="text-sm text-secondary">Текущая версия сборки</p>
+                  <p className="text-2xl font-semibold tabular-nums mt-1" data-build-version={appVersion}>{appVersion}</p>
+                  <p className="text-sm text-secondary mt-2">Версия приложения, загруженная на этом устройстве.</p>
+                </div>
+              </div>
+            )}
             {/* 5. TAB: DATA & STORAGE */}
             {activeTab === 'storage' && (
               <div className="space-y-4 max-w-lg">

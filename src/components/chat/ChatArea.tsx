@@ -694,7 +694,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     const chatId = activeChat.id;
     const content = inputContent.trim();
     if (!editingMessage && !canUseCustomEmoji(profile) && Array.from(content.matchAll(customEmojiPattern)).some(match => getCustomEmoji(match[0]))) {
-      setUploadErrorMsg('Кастомные эмодзи доступны подписчикам Vozdux++.');
+      setUploadErrorMsg('Кастомные эмодзи доступны подписчикам V++.');
       return;
     }
     const draft = useChatStore.getState().drafts[chatId];
@@ -865,6 +865,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </button>
 
           {/* Clickable Header Info (Opens Profile or Group Modal) */}
+          <div className={`relative isolate flex items-center text-left gap-2.5 sm:gap-3 min-w-0 p-1 rounded-xl flex-1 ${activeChat.is_saved ? '' : 'hover:bg-[var(--hover)]'}`}>
           <button type="button" disabled={activeChat.is_saved}
             onClick={() => {
               if (activeChat.type === 'direct' && activeChat.other_user) {
@@ -873,9 +874,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 onOpenGroupProfile?.(activeChat);
               }
             }}
-            className="flex items-center text-left gap-2.5 sm:gap-3 min-w-0 p-1 rounded-xl enabled:hover:bg-[var(--hover)] flex-1"
+            className="absolute inset-0 z-10 rounded-xl"
+            aria-label={`Открыть информацию о чате ${chatTitle}`}
             title={activeChat.is_saved ? undefined : "Открыть информацию"}
-          >
+          />
             <Avatar
               name={chatTitle}
               src={chatAvatar}
@@ -914,7 +916,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 )}
               </p>
             </div>
-          </button>
+          </div>
         </div>
         <button type="button" title="Фото, файлы и ссылки" aria-label="Фото, файлы и ссылки" onClick={() => setShowAttachments(true)} className="w-11 h-11 shrink-0 rounded-xl grid place-items-center text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5">
           <Images className="w-5 h-5" />
@@ -1264,7 +1266,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </footer>
       ) : (
         <footer className="composer">
-          {Array.from(inputContent.matchAll(customEmojiPattern)).some(match => getCustomEmoji(match[0])) && <div className="flex gap-1.5 items-center max-w-full overflow-x-auto rounded-lg px-2 py-1 mb-1 bg-surface" aria-label="Кастомные эмодзи в сообщении"><span className="text-[11px] text-secondary shrink-0">Vozdux++</span>{Array.from(inputContent.matchAll(customEmojiPattern)).filter(match => getCustomEmoji(match[0])).slice(0, 30).map(match => <EmojiGlyph key={match.index} token={match[0]} />)}</div>}
+          {Array.from(inputContent.matchAll(customEmojiPattern)).some(match => getCustomEmoji(match[0])) && <div className="flex gap-1.5 items-center max-w-full overflow-x-auto rounded-lg px-2 py-1 mb-1 bg-surface" aria-label="Кастомные эмодзи в сообщении"><span className="text-[11px] text-secondary shrink-0">V++</span>{Array.from(inputContent.matchAll(customEmojiPattern)).filter(match => getCustomEmoji(match[0])).slice(0, 30).map(match => <EmojiGlyph key={match.index} token={match[0]} />)}</div>}
           {mentionSuggestions.length > 0 && <div className="composer-options slide-in">
             {mentionSuggestions.map(member => <button type="button" className="mention-option" key={member.id}
               onMouseDown={e => e.preventDefault()} onClick={() => selectMention(member.username)}>

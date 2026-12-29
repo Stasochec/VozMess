@@ -201,7 +201,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             return (
               <div key={chat.id} className="dialog-row" data-active={isActive} onContextMenu={e => { e.preventDefault(); openMenu(chat.id); }}>
-                <button className="dialog-main" aria-current={isActive ? 'true' : undefined} onClick={() => setActiveChatId(chat.id)}>
+                <div className="dialog-main relative isolate">
+                <button type="button" className="absolute inset-0 z-10 rounded-lg" aria-label={`Открыть чат ${name}`} aria-current={isActive ? 'true' : undefined} onClick={() => setActiveChatId(chat.id)} />
                 {chat.is_saved ? <div className="w-12 h-12 shrink-0 rounded-full grid place-items-center bg-orange-500 text-white"><Bookmark className="w-5 h-5" /></div> : <Avatar
                   name={name}
                   src={avatarSrc}
@@ -284,7 +285,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   </div>
                 </div>
-                </button>
+                </div>
                 <button aria-label={'Действия чата ' + name} aria-expanded={menuId === chat.id}
                   onClick={() => openMenu(chat.id)} className="row-actions"><MoreVertical size={18} /></button>
               </div>

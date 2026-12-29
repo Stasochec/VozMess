@@ -832,7 +832,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       const { data, error } = await supabase.rpc('toggle_reaction', { p_message_id: messageId, p_emoji: emoji });
       if (!belongsToSession(accountId, version)) return;
       if (error || !data?.success) {
-        if (get().activeChatId === message.chat_id) set({ error: data?.error?.includes('Vozdux++') ? 'Эта реакция доступна подписчикам Vozdux++.' : 'Не удалось изменить реакцию.' });
+        if (get().activeChatId === message.chat_id) set({ error: data?.error?.includes('Vozdux++') ? 'Эта реакция доступна подписчикам V++.' : 'Не удалось изменить реакцию.' });
       }
       void get().loadReactions(message.chat_id);
     },

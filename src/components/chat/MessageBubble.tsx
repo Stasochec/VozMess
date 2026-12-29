@@ -229,6 +229,7 @@ export const MessageBubble = React.memo(function MessageBubble({
               username={message.sender.username}
               isVerified={message.sender.is_verified}
               hasVozduxPlus={message.sender.has_vozdux_plus}
+              interactive={!isSelectMode}
             />
           </div>
         )}

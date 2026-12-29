@@ -15,6 +15,7 @@ import { useMobileViewport } from '@/lib/useMobileViewport';
 import { Profile, Chat } from '@/types';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useShallow } from 'zustand/react/shallow';
+import { PlusInfoProvider } from '@/components/settings/PlusBenefits';
 
 const GodAdminPanel = lazy(() => import('@/components/admin/GodAdminPanel').then(module => ({ default: module.GodAdminPanel })));
 const ProfileModal = lazy(() => import('@/components/auth/ProfileModal').then(module => ({ default: module.ProfileModal })));
@@ -184,6 +185,7 @@ function MessengerScreen() {
 
   // 4. MAIN MESSENGER INTERFACE
   return (
+    <PlusInfoProvider key={user.id}>
     <div className="app-shell flex flex-col h-[100dvh] w-full overflow-hidden">
       <div className="panes flex-1 flex w-full h-full overflow-hidden relative" data-chat-open={!!activeChatId}>
         {/* Left Sidebar */}
@@ -258,6 +260,7 @@ function MessengerScreen() {
       )}
       </Suspense>
     </div>
+    </PlusInfoProvider>
   );
 }
 

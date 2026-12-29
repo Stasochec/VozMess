@@ -194,7 +194,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
     }
   };
 
-  // 1-Click Toggle Vozdux++
+  // 1-Click Toggle V++
   const handleToggleVozduxPlus = async () => {
     if (!targetUser) return;
     const nextVal = !targetUser.has_vozdux_plus;
@@ -206,7 +206,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
 
     if (!error && data?.success) {
       setTargetUser({ ...targetUser, has_vozdux_plus: nextVal });
-      showNotification(`Vozdux++ ${nextVal ? 'активирован' : 'отключен'} для @${targetUser.username}`);
+      showNotification(`V++ ${nextVal ? 'активирован' : 'отключен'} для @${targetUser.username}`);
     } else {
       showNotification(data?.error || error?.message || 'Не удалось изменить статус');
     }
@@ -436,7 +436,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                 </span>
               </div>
               <p className="text-sm text-secondary">
-                Полный контроль привилегий, статусов Vozdux++ и глобальных анонсов
+                Полный контроль привилегий, статусов V++ и глобальных анонсов
               </p>
             </div>
           </div>
@@ -590,7 +590,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
 
                 {/* 1-Click Action Toggles */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                  {/* 1. Toggle Vozdux++ */}
+                  {/* 1. Toggle V++ */}
                   <button
                     onClick={handleToggleVozduxPlus}
                     className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
@@ -601,7 +601,7 @@ export const GodAdminPanel: React.FC<GodAdminPanelProps> = ({ isOpen, onClose })
                   >
                     <div className="flex items-center gap-1.5 font-semibold text-sm">
                       <VozduxPlusBadge size={18} />
-                      <span>Vozdux++</span>
+                      <span>V++</span>
                     </div>
                     <span className="text-[13px] font-semibold text-accent">
                       {targetUser.has_vozdux_plus ? '● АКТИВИРОВАН' : '○ Выключен'}
