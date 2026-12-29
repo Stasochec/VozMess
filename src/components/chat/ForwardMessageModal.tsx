@@ -1,3 +1,5 @@
+import {sendEncrypted} from '@/lib/encryptedMessages';
+import {resolveMediaUrl} from '@/lib/storage';
 import { messagePreview } from '@/lib/messagePreview';
 import React, { useRef, useState } from 'react';
 import { Bookmark, Search, X } from 'lucide-react';
@@ -37,35 +39,23 @@ export function ForwardMessageModal({ messages, onClose, onSuccess }: { messages
       };
       assertSession();
       if (!messages.length || messages.length > 50) throw new Error('Выберите от 1 до 50 сообщений');
-      const items: { source_id: string; message_id: string; media_path: string | null }[] = [];
-      for (const message of messages) {
-        const key = target + ':' + message.id;
-        let request = requests.current.get(key);
-        if (!request) {
-          const id = crypto.randomUUID();
-          request = { id, uploaded: false };
-          if (message.media_url) request.path = buildMediaPath(target, userId, id + '.' + mediaExtension(message.media_name || message.media_url));
-          requests.current.set(key, request);
+      for(const m of messages){
+        assertSession();
+        if(m.is_secure&&!m.decrypted)throw Error('Сначала откройте сообщение.');
+        const token=target+':'+m.id;
+        if(requests.current.has(token))continue;
+        let file:File|undefined;
+        if(m.media_url){
+          const url=await resolveMediaUrl(m.media_url,m.expires_at);
+          if(!url)throw Error('Файл недоступен');
+          const response=await fetch(url,{credentials:'omit'});
+          if(!response.ok)throw Error('Файл недоступен');
+          const blob=await response.blob();
+          file=new File([blob],m.media_name||'file',{type:blob.type});
         }
-        if (request.path && !request.uploaded) {
-          const source = storageMediaPath(message.media_url!);
-          if (!source) throw new Error('Вложение недоступно для пересылки');
-          assertSession();
-          const { data, error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).download(source);
-          if (error || !data) throw error || new Error('Вложение недоступно');
-          assertSession();
-          const upload = await supabase.storage.from(CHAT_MEDIA_BUCKET).upload(request.path, data, {
-            upsert: false, contentType: data.type || 'application/octet-stream',
-          });
-          if (upload.error && !/already exists|duplicate/i.test(upload.error.message)) throw upload.error;
-          request.uploaded = true;
-        }
-        items.push({ source_id: message.id, message_id: request.id, media_path: request.path ?? null });
+        await sendEncrypted(target,userId,{text:m.content||'',file,gif:m.gif??undefined,forwarded:m.forwarded_from_name||m.sender?.display_name||'Участник'});
+        requests.current.set(token,{id:m.id,uploaded:true});
       }
-      assertSession();
-      const result = await supabase.rpc('forward_messages', { p_target_id: target, p_items: items });
-      if (result.error || !Array.isArray(result.data) || result.data.length !== items.length) throw result.error || new Error('Сервер не подтвердил пересылку');
-      assertSession();
       onSuccess?.();
       await useChatStore.getState().fetchChats();
       assertSession();

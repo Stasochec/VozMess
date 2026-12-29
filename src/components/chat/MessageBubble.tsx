@@ -84,7 +84,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   const [nearMedia, setNearMedia] = useState(false);
   const premium = useAuthStore(state => canUseCustomEmoji(state.profile));
   const gif = message.gif && validGif(message.gif) ? message.gif : null;
-  const mediaSource = message.is_secure ? undefined : message.media_url || gif?.url;
+  const mediaSource = message.is_secure && !message.decrypted ? undefined : message.media_url || gif?.url;
   useEffect(() => {
     if (!mediaSource) return;
     const element = mediaRef.current;
@@ -117,7 +117,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       ? 'text-[18px]'
       : 'text-[16px]';
 
-  if (message.is_secure) return <div className={`flex px-4 ${isOutgoing ? 'justify-end' : 'justify-start'}`}>
+  if (message.is_secure && !message.decrypted) return <div className={`flex px-4 ${isOutgoing ? 'justify-end' : 'justify-start'}`}>
     <button type="button" onClick={onOpenSecure} className="flex gap-2 items-center p-3 rounded-xl bg-field border border-line text-sm text-accent"><Lock size={16} />Защищённое сообщение <span className="text-xs text-secondary">{formatMessageTime(message.created_at)}</span></button>
   </div>;
 
@@ -331,8 +331,9 @@ export const MessageBubble = React.memo(function MessageBubble({
             {contentWithLinks}
           </span>
         )}
-        {message.is_poll && !isSelectMode && <PollCard messageId={message.id} />}
+        {message.is_poll && !isSelectMode && <PollCard messageId={message.id} encrypted={message.poll} chatId={message.chat_id} />}
         <div className="bubble-meta">
+          {message.decrypted ? <Lock size={11} aria-label="Сквозное шифрование" /> : <span title="Сообщение до включения шифрования">Без E2EE</span>}
           {ttl.isUrgent && !ttl.expired && (
             <span
               title={`Сообщение удалится через ${ttl.label}`}

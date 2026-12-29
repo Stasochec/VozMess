@@ -54,6 +54,7 @@ import { canUseCustomEmoji, customEmojiPattern, getCustomEmoji } from '@/lib/cus
 import { EmojiInput, type EmojiInputHandle } from './EmojiInput';
 
 const EmojiPicker = lazy(() => import('./EmojiPicker'));
+import {useEncryptedChat} from './useEncryptedChat';
 const SecureChat = lazy(() => import('./SecureChat'));
 const ScheduledMessages = lazy(() => import('./ScheduledMessages'));
 const typingChannelRemovals = new Map<string, Promise<unknown>>();
@@ -72,13 +73,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const {
     chats,
     activeChatId,
-    messages,
-    sendMessage,
-    editMessage,
+    messages: rawMessages,
     deleteMessage,
     deleteMessages,
     setPinnedMessage: setPinnedMessageDb,
-    toggleReaction,
     retryMessage,
     setDraft,
     drafts,
@@ -101,6 +99,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const { isUserOnline, getLastSeen } = usePresenceStore();
 
   const [showSearch, setShowSearch] = useState(false);
+  const secure=useEncryptedChat(user?.id||'',activeChatId,rawMessages);
+  const {messages}=secure;
+  async function toggleReaction(id:string,emoji:string){
+    const active=!messages.find(m=>m.id===id)?.reactions?.some(r=>r.emoji===emoji&&r.reacted_by_me);
+    try {await secure.send({text:'',reaction:{target:id,emoji,active}})}
+    catch(error){setUploadErrorMsg(error instanceof Error?error.message:'Не удалось отправить реакцию.')}
+  }
   const [showSecure, setShowSecure] = useState(false);
   const [showScheduled, setShowScheduled] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
@@ -127,7 +132,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // Selection Mode State (Telegram Multi-select)
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
-  const forwardableSelection = messages.filter(m => selectedMessageIds.has(m.id) && !m.is_system && !m.is_secure && !m.delivery_status);
+  const forwardableSelection = messages.filter(m => selectedMessageIds.has(m.id) && !m.is_system && (!m.is_secure||m.decrypted) && !m.delivery_status);
   const [selectNotification, setSelectNotification] = useState<string | null>(null);
   const [groupMemberCount, setGroupMemberCount] = useState<number | null>(null);
 
@@ -720,38 +725,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setUploadErrorMsg(null);
     try {
       if (editingMessage) {
-        if (!content || !await editMessage(editingMessage.id, content)) return;
+        if (!content) return;
+        await secure.send({text:content,edit:editingMessage.id});
         if (mountedRef.current) {
           setEditingMessage(null);
           setEditContent('');
         }
         return;
       }
-      const uploaded: { path: string; file: File; type: string }[] = [];
-      if (selectedFile) {
-        if (!navigator.onLine) {
-          setUploadErrorMsg('Для отправки вложения нужно подключение к интернету.');
-          return;
-        }
-        try {
-          for (const file of [selectedFile, ...extraFiles]) {
-            const path = buildMediaPath(chatId, user.id, crypto.randomUUID() + '.' + mediaExtension(file.name));
-            const { error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false });
-            if (error) throw error;
-            uploaded.push({ path, file, type: /^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(file.type) ? 'image' : 'file' });
-          }
-        } catch (error) {
-          if (uploaded.length) await supabase.storage.from(CHAT_MEDIA_BUCKET).remove(uploaded.map(item => item.path));
-          throw error;
-        }
-      }
-      if (useAuthStore.getState().user?.id !== user.id) return;
-      const albumId = uploaded.length > 1 ? crypto.randomUUID() : undefined;
-      const queued = uploaded.length ? uploaded.every((item, index) => sendMessage(chatId, index === 0 ? content : '', item.path, item.type, index === 0 ? replyingMessage?.id : undefined, { name: item.file.name.slice(0, 255), size: item.file.size, albumId }, undefined, silent, index === 0 && replyingMessage ? replyQuote : undefined)) : sendMessage(chatId, content, undefined, undefined, replyingMessage?.id, undefined, undefined, silent, replyingMessage ? replyQuote : undefined);
-      if (!queued) {
-        if (uploaded.length) await supabase.storage.from(CHAT_MEDIA_BUCKET).remove(uploaded.map(item => item.path));
-        if (mountedRef.current) setUploadErrorMsg('Не удалось поставить сообщение в очередь.');
-        return;
+      const files = selectedFile ? [selectedFile,...extraFiles] : [undefined];
+      for (let index=0;index<files.length;index++){
+        await secure.send({text:index===0?content:'',file:files[index],silent,
+          reply:index===0?replyingMessage?.id:undefined,quote:index===0&&replyingMessage?replyQuote:undefined});
       }
       if (sendSoundEnabled) soundEffects.playSent();
       if (useChatStore.getState().drafts[chatId] === draft) setDraft(chatId, '');
@@ -763,8 +748,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
       }
     } catch (error) {
-      if (mountedRef.current) setUploadErrorMsg('Не удалось отправить вложение. Попробуйте ещё раз.');
-      console.warn('Message upload failed:', error);
+      if (mountedRef.current) setUploadErrorMsg(error instanceof Error?error.message:'Не удалось отправить сообщение.');
     } finally {
       uploadingRef.current = false;
       if (mountedRef.current) setIsUploading(false);
@@ -811,7 +795,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       ? activeChat.other_user.avatar_url
       : activeChat.avatar_url;
 
-  if (showSecure) return <Suspense fallback={<div className="flex-1 grid place-items-center text-secondary">Загрузка защищённой переписки…</div>}><SecureChat chat={activeChat} title={chatTitle} canPost={canPost} onClose={() => setShowSecure(false)} /></Suspense>;
+  if (showSecure) return <Suspense fallback={<div className="flex-1 grid place-items-center text-secondary">Загрузка защищённой переписки…</div>}><SecureChat user={user!.id} own={secure.key} members={secure.members} onClose={() => {setShowSecure(false);secure.refresh()}} /></Suspense>;
 
   const isOwnerOrMod =
     profile?.role === 'owner' ||
@@ -1040,7 +1024,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onOpenContextMenu={openContextMenu}
               onOpenSecure={openSecure}
             />
-            {activeChat.type === 'channel' && !msg.is_system && !msg.is_secure && !msg.delivery_status && <button type="button" className="text-xs text-accent flex items-center gap-1 px-4 py-1" onClick={() => setCommentsMessage(msg.id)}><MessageCircle size={15} /> Комментарии</button>}
+            {activeChat.type==='channel'&&!msg.is_system&&(!msg.is_secure||msg.decrypted)&&<button className="text-xs text-accent flex items-center gap-1 px-4 py-2" onClick={()=>setCommentsMessage(msg.id)}><MessageCircle size={15}/>Комментарии · {msg.comments?.length||0}</button>}
                 </div>
               </React.Fragment>
             );
@@ -1079,6 +1063,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>
         </div>
       )}
+      {secure.issue && <button className="bg-field text-accent text-sm px-3 py-2" onClick={openSecure}>{secure.issue}</button>}
       {(uploadErrorMsg || chatError) && (
         <div className="px-4 py-2.5 bg-rose-500/15 border-t border-rose-500/30 flex items-center justify-between text-xs text-rose-300">
           <div className="flex items-center gap-2">
@@ -1191,10 +1176,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       {showEmojiPicker && canPost && !isSelectMode && (
         <div className="emoji-panel pop-in absolute bottom-16 left-3 right-3 sm:left-auto sm:right-20 bg-surface rounded-2xl shadow-xl z-30 w-auto sm:w-[350px]">
           <Suspense fallback={<div className="p-4 text-sm text-secondary">Загрузка эмодзи…</div>}>
-            <EmojiPicker onGifSelect={!editingMessage && !isUploading && !isCompressing ? gif => {
-              if (!sendMessage(activeChat.id, '', undefined, 'image', replyingMessage?.id, undefined, gif, undefined, replyingMessage ? replyQuote : undefined)) {
-                setUploadErrorMsg('Не удалось отправить GIF.'); return;
-              }
+            <EmojiPicker onGifSelect={!editingMessage && !isUploading && !isCompressing ? async gif => {
+              try {await secure.send({text:'',gif,reply:replyingMessage?.id,quote:replyingMessage?replyQuote:undefined})}
+              catch(error){setUploadErrorMsg(error instanceof Error?error.message:'Не удалось отправить GIF.');return}
               setShowEmojiPicker(false);
               setReplyingMessage(null);
               if (sendSoundEnabled) soundEffects.playSent();
@@ -1297,6 +1281,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </button>)}
           </div>}
           {showFormatting && <div className="format-toolbar slide-in">
+            <button type="button" className="tool" title="Создать опрос" aria-label="Создать опрос" onClick={() => setPollOpen(true)}><ChartNoAxesColumn size={20} /></button>
             <button type="button" className="tool" title="Отложенные сообщения" aria-label="Отложенные сообщения" onClick={() => setShowScheduled(true)}><CalendarClock size={19} /></button>
             {[[Bold, '**', 'Жирный'], [Italic, '__', 'Курсив'], [Strikethrough, '~~', 'Зачёркнутый'], [Code, '`', 'Код'], [EyeOff, '||', 'Спойлер']].map(([Icon, marker, label]) => {
               const Glyph = Icon as typeof Bold;
@@ -1320,7 +1305,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             >
               <Paperclip className="w-5 h-5" />
             </button>
-            <button type="button" className="tool" title="Создать опрос" aria-label="Создать опрос" onClick={() => setPollOpen(true)}><ChartNoAxesColumn size={20} /></button>
 
             {/* Text input with Paste support and Auto-resize */}
             <div className="flex-1 min-w-0 flex items-end gap-1">
@@ -1418,7 +1402,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             onReply={canPost ? handleStartReply : undefined}
             selectedQuote={contextMenu.quote}
             onQuote={canPost ? handleStartReply : undefined}
-            onEdit={canPost ? handleStartEdit : undefined}
+            onEdit={canPost && contextMenu.message.decrypted ? handleStartEdit : undefined}
             isPinned={pinIds.includes(contextMenu.message.id)}
             onPin={canPin ? async (msg) => {
               if (!activeChat) return;
@@ -1437,7 +1421,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       {forwardingMessages && <ForwardMessageModal messages={forwardingMessages} onClose={() => setForwardingMessages(null)} onSuccess={handleExitSelectMode} />}
       {showAttachments && <MessageSearchModal chatId={activeChat.id} onClose={() => setShowAttachments(false)} />}
       {pollOpen && <CreatePoll chatId={activeChat.id} onClose={() => setPollOpen(false)} onCreated={() => void fetchMessages(activeChat.id)} />}
-      {commentsMessage && <ChannelComments messageId={commentsMessage} isAdmin={activeChat.my_role === 'owner' || activeChat.my_role === 'admin'} onClose={() => setCommentsMessage(null)} />}
+      {commentsMessage && <ChannelComments onSend={text=>secure.send({text,comment:commentsMessage})} refreshChat={secure.refresh} encrypted={messages.find(m=>m.id===commentsMessage)?.comments||[]} messageId={commentsMessage} isAdmin={activeChat.my_role === 'owner' || activeChat.my_role === 'admin'} onClose={() => setCommentsMessage(null)} />}
     </main>
   );
 };

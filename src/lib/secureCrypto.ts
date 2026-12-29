@@ -36,6 +36,15 @@ export interface SecureContent {
   senderId: string;
   recipients: string[];
   text: string;
+  gif?: import('@/types').GifMedia;
+  reply?: string;
+  quote?: string;
+  edit?: string;
+  options?: string[];
+  vote?: {target:string;choice:number};
+  comment?: string;
+  mime?: string;
+  forwarded?: string;
   attachment?: { name: string; size: number; hash: string };
   reaction?: { target: string; emoji: string; active: boolean };
 }
@@ -120,6 +129,9 @@ export async function decryptSecureContent(
     JSON.stringify([...content.recipients].sort()) !== JSON.stringify([...row.recipients].sort())
   )
     throw new Error('Сообщение повреждено.');
+  if (content.options && (!Array.isArray(content.options)||content.options.length<2||content.options.length>10||content.options.some(o=>typeof o!=='string'||o.length>100))) throw Error('Некорректные варианты опроса.');
+  if (content.vote && (typeof content.vote.target!=='string'||!Number.isInteger(content.vote.choice))) throw Error('Некорректный голос.');
+  if ([content.comment,content.reply,content.quote,content.edit,content.mime,content.forwarded].some(value=>value!==undefined&&typeof value!=='string')) throw Error('Повреждены данные сообщения.');
   if (
     content.attachment &&
     (!row.media_url ||

@@ -48,6 +48,9 @@ export interface Message {
   album_id?: string | null;
   is_poll?: boolean;
   is_secure?: boolean;
+  decrypted?: boolean;
+  poll?: {options:string[];counts:number[];mine:number|null};
+  comments?: {id:string;user_id:string;content:string;created_at:string;author:{display_name:string}}[];
   is_silent?: boolean;
   gif?: GifMedia | null;
   forwarded_from_name?: string | null;

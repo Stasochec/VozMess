@@ -235,7 +235,7 @@ test('read access is bounded to the message shown to the user', async () => {
   store.getState().stopSession();
 });
 
-test('offline outbox is restored on reload and cleared when switching accounts', async () => {
+test('legacy offline outbox is restored on reload and cleared when switching accounts', async () => {
   const { store, storage, setUser, setOnline } = harness();
   setOnline(false);
   store.setState({ activeChatId: 'A' });
@@ -243,7 +243,7 @@ test('offline outbox is restored on reload and cleared when switching accounts',
   const id = store.getState().outbox[0].id;
   store.getState().stopSession();
   assert.ok(storage.has('vozduxan_outbox_me'));
-  store.getState().startSession('me');
+  store.getState().startSession('me', false);
   assert.equal(store.getState().outbox[0].id, id);
   assert.equal(store.getState().outbox[0].delivery_status, 'queued');
   setUser({ id: 'other' });
@@ -492,7 +492,7 @@ test('an offline draft is restored in the same account and removed on account ch
   assert.ok(storage.has('vozduxan_drafts_me'));
   store.getState().stopSession();
   handlers.chat_members = q => ({ data: q.columns.includes('chat_members_chat_id_fkey') ? [{ chats: chat('A'), role: 'member' }] : null, error: null });
-  store.getState().startSession('me');
+  store.getState().startSession('me', false);
   await flush();
   assert.equal(store.getState().drafts.A, 'offline draft');
   setUser({ id: 'other' });
@@ -511,4 +511,16 @@ test('opening a manually marked chat clears only its personal unread marker', as
   assert.equal(calls.find(q => q.action === 'upsert').value.user_id, 'me');
   assert.equal(calls.some(q => q.rpc === 'mark_chat_read_through'), false);
   store.getState().stopSession();
+});
+
+test('3.6 cannot upload plain drafts, edits, reactions or legacy sends', async () => {
+  const { store, calls } = harness();
+  store.getState().startSession('me', true);
+  store.getState().setDraft('A', 'private draft');
+  await store.getState().syncDrafts();
+  assert.equal(store.getState().drafts.A,'private draft');
+  assert.equal(store.getState().sendMessage('A','plain'),false);
+  assert.equal(await store.getState().editMessage('m','plain'),false);
+  await store.getState().toggleReaction('m','👍');
+  assert.equal(calls.length,0);
 });

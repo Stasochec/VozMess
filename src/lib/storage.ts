@@ -5,12 +5,20 @@ export const CHAT_MEDIA_BUCKET = 'chat-media';
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const SIGNED_URL_TTL_SECONDS = 15 * 60;
 
+const localMedia = new Map<string,()=>Promise<string|null>>();
+export function registerMedia(source:string,load:()=>Promise<Blob>){
+ let pending:Promise<string|null>|undefined;
+ localMedia.set(source,()=>pending??=load().then(blob=>localMedia.has(source)?URL.createObjectURL(blob):null).catch(()=>{pending=undefined;return null}));
+ return ()=>{localMedia.delete(source);void pending?.then(url=>{if(url)URL.revokeObjectURL(url)})}
+}
+
 export const resolveMediaUrl = async (value?: string | null, expiresAt?: string): Promise<string | null> => {
   if (!value) return null;
   const ttl = expiresAt
     ? Math.min(SIGNED_URL_TTL_SECONDS, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000))
     : SIGNED_URL_TTL_SECONDS;
   if (!Number.isFinite(ttl) || ttl <= 0) return null;
+  if (value.startsWith('encrypted:')) return localMedia.get(value)?.()??null;
   if (value.startsWith('vozdux:')) return localGifUrl(value);
   const legacyPrefix = '/storage/v1/object/public/chat-media/';
   const path = value.includes(legacyPrefix) ? value.split(legacyPrefix)[1] : value;

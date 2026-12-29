@@ -1,3 +1,5 @@
+import {useEffect} from 'react';
+import {isPushEnabled} from '@/lib/push';
 import { messagePreview } from '@/lib/messagePreview';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -46,6 +48,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { chats, activeChatId, setActiveChatId, searchQuery, setSearchQuery, activeFilter, setActiveFilter, isLoadingChats, error, fetchChats, clearError, connection, drafts, outbox, chatPreferences, setChatPreference, openSavedChat } =
     useChatStore();
+  const [suggestPush,setSuggestPush]=useState(false);
+  useEffect(()=>{
+    if(!matchMedia('(pointer: coarse)').matches||localStorage.getItem('vozdux-hide-push'))return;
+    const check=()=>void isPushEnabled().then(enabled=>setSuggestPush(!enabled)).catch(()=>{});
+    check();
+    window.addEventListener('focus',check);
+    return ()=>window.removeEventListener('focus',check);
+  },[]);
   const { profile, signOut } = useAuthStore();
   const folders = useSettingsStore(state => profile ? state.folders[profile.id] || emptyFolders : emptyFolders);
   const setFolders = useSettingsStore(state => state.setFolders);
@@ -131,6 +141,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button className="tool compose" title="Новый диалог" aria-label="Новый диалог" onClick={onOpenNewChat}><Edit /></button>
       </header>
 
+      {suggestPush&&<div className="flex items-center px-3 text-sm text-accent bg-selected">
+        <button className="flex-1 text-left py-3" onClick={()=>{setSuggestPush(false);onOpenSettings?.('notifications')}}>Включить уведомления в фоне</button>
+        <button className="w-11 h-11" aria-label="Скрыть подсказку" onClick={()=>{localStorage.setItem('vozdux-hide-push','1');setSuggestPush(false)}}>×</button>
+      </div>}
       <div className="inbox-search">
         <Search size={18} />
         <input type="search" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}

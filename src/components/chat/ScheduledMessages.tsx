@@ -3,6 +3,10 @@ import { BellOff, CalendarClock, Trash2, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { messagePreview } from '@/lib/messagePreview';
 
+import { identity } from '@/lib/deviceIdentity';
+import { decryptSecureContent } from '@/lib/secureCrypto';
+import { sendEncrypted } from '@/lib/encryptedMessages';
+import { useAuthStore } from '@/store/useAuthStore';
 interface ScheduledText {
   id: string;
   content: string;
@@ -44,13 +48,32 @@ export default function ScheduledMessages({
   async function load() {
     const result = await supabase
       .from('scheduled_text_messages')
-      .select('id,content,deliver_at,failed,is_silent')
+      .select('id,content,deliver_at,failed,is_silent,ciphertext,recipients,sender_id,chat_id,created_at')
       .eq('chat_id', chatId)
       .order('deliver_at')
       .limit(100);
     if (!active.current) return;
     if (result.error) setError(result.error.message);
-    else setRows(result.data || []);
+    else {
+      const user = useAuthStore.getState().user?.id;
+      const rows = result.data || [];
+      if (user && rows.length) {
+        const own = await identity(user).catch(() => null);
+        if (own)
+          for (const row of rows) {
+            if (!active.current) return;
+            if (row.ciphertext) {
+              const signed = await decryptSecureContent(
+                { ...row, sender_key: own.toPublic().armor(), expires_at: row.deliver_at, media_url: null },
+                own,
+                own.getFingerprint(),
+              ).catch(() => null);
+              if (signed) row.content = signed.text;
+            }
+          }
+      }
+      if (active.current) setRows(rows);
+    }
     setLoading(false);
   }
   useEffect(() => {
@@ -75,14 +98,12 @@ export default function ScheduledMessages({
     setBusy(true);
     setError('');
     try {
-      const result = await supabase.rpc('schedule_text_message', {
-        p_id: requestId.current,
-        p_chat_id: chatId,
-        p_content: content.trim(),
-        p_deliver_at: deliverAt.toISOString(),
-        p_silent: silent,
+      await sendEncrypted(chatId, useAuthStore.getState().user!.id, {
+        id: requestId.current,
+        text: content.trim(),
+        silent,
+        deliver: deliverAt.toISOString(),
       });
-      if (result.error) throw result.error;
       if (active.current) {
         requestId.current = crypto.randomUUID();
         onScheduled();

@@ -73,7 +73,7 @@ function MessengerScreen() {
   // When user is authenticated, load chats and subscribe to realtime stream
   useEffect(() => {
     if (user && recovery === 'none' && isSupabaseConfigured()) {
-      startSession(user.id);
+      startSession(user.id, true);
       initPresence(user.id);
     }
 

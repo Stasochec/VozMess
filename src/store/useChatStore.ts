@@ -78,7 +78,7 @@ interface ChatState {
   error: string | null;
   connection: 'connecting' | 'online' | 'offline';
 
-  startSession: (userId: string) => void;
+  startSession: (userId: string, encrypted?: boolean) => void;
   stopSession: () => void;
   setActiveChatId: (id: string | null) => void;
   openMessage: (chatId: string, messageId: string) => void;
@@ -149,6 +149,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   let pendingDrafts: Record<string, PendingDraft> = {};
   let draftInFlight = new Set<string>();
   let draftLoadRequest = 0;
+  let encryptedSession = false;
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const seenIncoming = new Set<string>();
   const belongsToSession = (accountId: string | null, version = sessionVersion) =>
@@ -180,6 +181,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   }
 
   function scheduleDraftSync() {
+    if (encryptedSession) return;
     clearTimeout(draftTimer);
     draftTimer = setTimeout(() => { draftTimer = undefined; void get().syncDrafts(); }, 700);
   }
@@ -278,7 +280,8 @@ export const useChatStore = create<ChatState>((set, get) => {
     isLoadingChats: false, isLoadingMessages: false, loadingOlder: false, hasOlder: {}, searchQuery: '', activeFilter: 'all',
     realtimeSubscription: null, othersReadAt: null, error: null, connection: 'connecting',
 
-    startSession: (userId) => {
+    startSession: (userId, encrypted = true) => {
+      encryptedSession = encrypted;
       if (get().accountId === userId) return;
       get().stopSession();
       const cache = restoreDraftCache(userId);
@@ -288,7 +291,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         ...Object.entries(serverDrafts).map(([id, row]) => [id, row.content]),
         ...Object.entries(pendingDrafts).map(([id, row]) => [id, row.content]),
       ]);
-      set({ accountId: userId, drafts, outbox: restoreOutbox(userId), connection: navigator.onLine ? 'connecting' : 'offline' });
+      set({ accountId: userId, drafts, outbox: encryptedSession ? [] : restoreOutbox(userId), connection: navigator.onLine ? 'connecting' : 'offline' });
       window.addEventListener('online', resume);
       window.addEventListener('offline', resume);
       window.addEventListener('focus', resume);
@@ -414,6 +417,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     loadDrafts: async () => {
+      if (encryptedSession) return;
       const accountId = get().accountId;
       const version = sessionVersion;
       if (!belongsToSession(accountId, version) || !navigator.onLine) return;
@@ -438,6 +442,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     syncDrafts: async () => {
+      if (encryptedSession) return;
       const accountId = get().accountId;
       const version = sessionVersion;
       if (!belongsToSession(accountId, version) || !navigator.onLine) return;
@@ -660,6 +665,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     sendMessage: (chatId, content, mediaUrl, mediaType, replyToId, attachment, gif, silent, quote) => {
+      if (encryptedSession) return false;
       const accountId = get().accountId;
       if (!belongsToSession(accountId) || !canPostInChat(get().chats.find(c => c.id === chatId)) || (!content.trim() && !mediaUrl && !gif)) return false;
       const reply = (get().history[chatId] || []).find(m => m.id === replyToId);
@@ -682,6 +688,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     retryMessage: async messageId => {
+      if (encryptedSession) return;
       const accountId = get().accountId;
       const version = sessionVersion;
       const message = get().outbox.find(m => m.id === messageId);
@@ -733,6 +740,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     editMessage: async (messageId, newContent) => {
+      if (encryptedSession) return false;
       const accountId = get().accountId;
       const version = sessionVersion;
       const message = get().messages.find(m => m.id === messageId && !m.delivery_status);
@@ -828,6 +836,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     toggleReaction: async (messageId, emoji) => {
+      if (encryptedSession) return;
       const message = get().messages.find(m => m.id === messageId && !m.delivery_status);
       if (!message) return;
       const accountId = get().accountId;

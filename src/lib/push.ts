@@ -29,8 +29,9 @@ async function saveSubscription(subscription: PushSubscription, preview: boolean
 }
 
 export async function enablePush(preview: boolean) {
-  const worker = await registration();
+  if (!supportsPush()) throw new Error('Web Push недоступен.');
   if (await Notification.requestPermission() !== 'granted') throw new Error('Разрешите уведомления в настройках браузера.');
+  const worker = await registration();
   const { data: key, error } = await supabase.rpc('get_push_public_key');
   if (error || !key) throw new Error('Сервис уведомлений ещё запускается. Попробуйте позже.');
   let subscription = await worker.pushManager.getSubscription();
