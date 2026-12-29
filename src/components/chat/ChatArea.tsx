@@ -30,7 +30,8 @@ import { messagePreview } from '@/lib/messagePreview';
 import { useChatStore, canPostInChat } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '@/components/ui/Avatar';
-import { UserBadges } from '@/components/ui/Badges';
+import {MoreVertical} from 'lucide-react';
+import { UserBadges,RoleBadge,VerifiedBadge,VozduxPlusBadge } from '@/components/ui/Badges';
 import { MessageBubble } from './MessageBubble';
 import { MediaViewerModal } from './MediaViewerModal';
 import { MessageContextMenu } from './MessageContextMenu';
@@ -106,6 +107,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     try {await secure.send({text:'',reaction:{target:id,emoji,active}})}
     catch(error){setUploadErrorMsg(error instanceof Error?error.message:'Не удалось отправить реакцию.')}
   }
+  const [toolsOpen,setToolsOpen]=useState(false);
   const [showSecure, setShowSecure] = useState(false);
   const [showScheduled, setShowScheduled] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
@@ -897,16 +899,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   {chatTitle}
                 </h3>
                 {activeChat.type === 'direct' && activeChat.other_user && (
-                  <UserBadges
+                  <><span className="hidden md:flex min-w-0"><UserBadges
                     role={activeChat.other_user.role}
                     username={activeChat.other_user.username}
                     isVerified={activeChat.other_user.is_verified}
                     hasVozduxPlus={activeChat.other_user.has_vozdux_plus}
                     isHidden={activeChat.other_user.is_hidden}
                     customTitle={activeChat.other_user.custom_title}
-                  />
+                  /></span>
+                  {(activeChat.other_user.is_verified||activeChat.other_user.role==='owner')&&<span className="md:hidden shrink-0"><VerifiedBadge size={14}/></span>}</>
                 )}
               </div>
+              <div className="flex items-center gap-1 min-w-0">
               <p className="text-[13px] text-[var(--secondary)] truncate">
                 {activeChat.is_saved ? "Личные заметки · 14 дней" : activeChat.type === 'direct' && activeChat.other_user ? (
                   isUserOnline(activeChat.other_user, profile) ? (
@@ -918,11 +922,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   groupMemberCount === null ? (activeChat.type === 'channel' ? 'Канал' : 'Группа') : `${groupMemberCount} ${memberLabel}`
                 )}
               </p>
+              {activeChat.type==='direct'&&activeChat.other_user&&<div className="flex md:hidden items-center gap-1 shrink-0">
+                <RoleBadge role={activeChat.other_user.role} className="!bg-transparent !p-0 !gap-0"/>
+                {(activeChat.other_user.has_vozdux_plus||activeChat.other_user.role==='owner')&&<VozduxPlusBadge size={15}/>}
+              </div>}
+              </div>
             </div>
           </div>
         </div>
-        <button type="button" title="Защищённая переписка" aria-label="Защищённая переписка" onClick={() => setShowSecure(true)} className="w-10 h-11 shrink-0 rounded-xl grid place-items-center text-accent hover:bg-hover"><Lock className="w-5 h-5" /></button>
-        <button type="button" title="Фото, файлы и ссылки" aria-label="Фото, файлы и ссылки" onClick={() => setShowAttachments(true)} className="w-11 h-11 shrink-0 rounded-xl grid place-items-center text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5">
+        <button type="button" title="Защищённая переписка" aria-label="Защищённая переписка" onClick={() => setShowSecure(true)} className="w-10 h-11 shrink-0 rounded-xl hidden md:grid place-items-center text-accent hover:bg-hover"><Lock className="w-5 h-5" /></button>
+        <button type="button" title="Фото, файлы и ссылки" aria-label="Фото, файлы и ссылки" onClick={() => setShowAttachments(true)} className="w-11 h-11 shrink-0 rounded-xl hidden md:grid place-items-center text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5">
           <Images className="w-5 h-5" />
         </button>
         <button type="button" title="Поиск в этом чате" aria-label="Поиск в этом чате" aria-expanded={showSearch}
@@ -930,7 +939,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           className={"w-11 h-11 shrink-0 rounded-xl grid place-items-center transition-colors " + (showSearch ? "bg-orange-500/10 text-orange-500" : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5")}>
           <Search className="w-5 h-5" />
         </button>
+        <button className="md:hidden w-11 h-11 grid place-items-center shrink-0" type="button" aria-label="Действия чата" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(v=>!v)}><MoreVertical size={20}/></button>
       </header>
+      {toolsOpen&&<div className="fixed inset-0 z-[85] md:hidden" onClick={()=>setToolsOpen(false)}>
+        <div className="absolute right-3 top-[calc(env(safe-area-inset-top)+58px)] rounded-xl border border-line shadow-xl p-1 bg-surface text-ink text-sm">
+          <button type="button" className="w-full flex items-center gap-3 p-3 rounded-lg hover:bg-hover" onClick={openSecure}><Lock size={18}/>Сквозное шифрование</button>
+          <button type="button" className="w-full flex items-center gap-3 p-3 rounded-lg hover:bg-hover" onClick={()=>setShowAttachments(true)}><Images size={18}/>Фото, файлы и ссылки</button>
+        </div>
+      </div>}
       {showSearch && <MessageSearchModal chatId={activeChat.id} attachments={false} onClose={() => setShowSearch(false)} />}
       {showScheduled && <Suspense fallback={null}><ScheduledMessages chatId={activeChat.id} content={inputContent} canSchedule={canPost && Boolean(inputContent.trim()) && !selectedFile && !editingMessage && !replyingMessage} canSendSilent={canPost && Boolean(inputContent.trim() || selectedFile) && !editingMessage} onClose={() => setShowScheduled(false)} onScheduled={() => { if (useChatStore.getState().drafts[activeChat.id] === inputContent) setDraft(activeChat.id, ''); }} onSilent={() => { setShowScheduled(false); void handleSend(undefined, true); }} /></Suspense>}
 
@@ -979,7 +995,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       <div ref={messageListRef} onScroll={handleMessageScroll} className="h-full overflow-y-auto p-2 sm:p-4 overscroll-contain scrollbar-gutter-stable">
         <div className="thread mx-auto min-h-full flex flex-col">
         {hasOlder[activeChat.id] && !isLoadingMessages && <button type="button" className="history-more" onClick={() => void loadPrevious()} disabled={loadingOlder}>{loadingOlder ? "Загрузка…" : "Загрузить предыдущие сообщения"}</button>}
-        {isLoadingMessages ? (
+        {isLoadingMessages || (secure.decrypting&&!messages.length) ? (
           <div className="flex-1 flex items-center justify-center text-sm text-zinc-500 dark:text-zinc-400">
             <span className="w-5 h-5 border-2 border-[#FF7A00] border-t-transparent rounded-full animate-spin mr-2" />
             Загрузка сообщений...

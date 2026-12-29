@@ -241,7 +241,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     }
   }
 
-  function notify(message: Message) {
+  async function notify(message: Message) {
     if (message.sender_id === get().accountId || message.is_silent || seenIncoming.has(message.id)) return;
     seenIncoming.add(message.id);
     if (seenIncoming.size > 500) seenIncoming.delete(seenIncoming.values().next().value!);
@@ -256,8 +256,13 @@ export const useChatStore = create<ChatState>((set, get) => {
       try {
         const preview = settings.notificationPreview !== false;
         const notificationAccount = get().accountId;
+        let decrypted='';
+        if(preview&&message.is_secure&&notificationAccount){
+          decrypted=await import('@/lib/securePreview').then(mod=>mod.securePreview(message,notificationAccount)).catch(()=>'Новое сообщение');
+          if(get().accountId!==notificationAccount||!useSettingsStore.getState().notificationPreview)return;
+        }
         const notification = new Notification(preview ? chat?.other_user?.display_name || chat?.title || 'Vozduxan' : 'Vozduxan', {
-          body: preview ? messagePreview(message.content) || (message.gif ? `GIF · ${message.gif.title}` : message.media_name) || 'Новое вложение' : 'Новое сообщение',
+          body: preview ? decrypted || messagePreview(message.content) || (message.gif ? `GIF · ${message.gif.title}` : message.media_name) || 'Новое вложение' : 'Новое сообщение',
           icon: preview ? chat?.other_user?.avatar_url || chat?.avatar_url || undefined : undefined,
           tag: 'vozduxan-' + message.chat_id,
         });

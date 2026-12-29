@@ -1,14 +1,14 @@
 {
   "name": "vozduxan-messenger",
   "private": true,
-  "version": "3.6.0",
+  "version": "3.6.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && node scripts/build-preview.mjs && vite build",
     "preview": "vite preview",
     "generate-icons": "node scripts/generate-icons.mjs",
-    "test:chat": "node --test scripts/chat-store.test.cjs scripts/auth-recovery.test.cjs scripts/secure-crypto.test.cjs"
+    "test:chat": "node --test scripts/chat-store.test.cjs scripts/auth-recovery.test.cjs scripts/secure-crypto.test.cjs scripts/key-backup.test.cjs"
   },
   "dependencies": {
     "@fontsource-variable/golos-text": "6.0.0",
@@ -30,6 +30,7 @@
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "esbuild": "^0.25.12",
     "gifenc": "^1.0.3",
     "postcss": "^8.5.2",
     "sharp": "^0.33.5",

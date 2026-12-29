@@ -178,7 +178,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (error) {
         setPasswordMsg({ text: error.message, isError: true });
       } else {
-        setPasswordMsg({ text: 'Пароль успешно обновлен!', isError: false });
+        const warning=user?await (await import('@/lib/loginTransfer')).sync(user.id,newPassword):'';
+        setPasswordMsg({ text: warning?'Пароль изменён. '+warning:'Пароль и защита копии обновлены.', isError: !!warning });
         setNewPassword('');
         setConfirmPassword('');
       }

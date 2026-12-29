@@ -44,8 +44,8 @@ export default defineConfig({
         name: 'Vozduxan Web',
         short_name: 'Vozduxan',
         description: 'Личные чаты, группы и каналы Vozduxan',
-        theme_color: '#FF7A00',
-        background_color: '#1c1d21',
+        theme_color: '#111216',
+        background_color: '#111216',
         display: 'standalone',
         icons: [
           {
@@ -69,7 +69,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        importScripts: ['push-sw.js'],
+        importScripts: ['push-preview.js','push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
         globIgnores: ['**/EmojiPicker-*.js', '**/deferredPicker-*.js', '**/GifPicker-*.js', '**/SecureChat-*.js', '**/emoji/*.png'],
         runtimeCaching: [

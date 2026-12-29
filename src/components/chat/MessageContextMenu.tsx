@@ -76,13 +76,34 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [onClose]);
 
-  const handleCopyText = () => {
-    if (message.content) {
-      if (onCopy) onCopy(message.content);
-      else navigator.clipboard.writeText(message.content);
-    }
-    onClose();
-  };
+  const [copyError,setCopyError]=useState('');
+  async function imagePng(){
+    const url=await resolveMediaUrl(mediaSource,message.expires_at);
+    if(!url)throw Error();
+    const response=await fetch(url,{credentials:'omit'});
+    if(!response.ok)throw Error();
+    const image=await createImageBitmap(await response.blob());
+    try{
+      const canvas=document.createElement('canvas');
+      canvas.width=image.width;canvas.height=image.height;
+      const ctx=canvas.getContext('2d');
+      if(!ctx)throw Error();
+      ctx.drawImage(image,0,0);
+      return await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(),'image/png'));
+    }finally{image.close()}
+  }
+  async function copy(image=false){
+    try{
+      if(image){
+        if(!navigator.clipboard?.write||!window.ClipboardItem)throw Error();
+        await navigator.clipboard.write([new ClipboardItem({'image/png':imagePng()})]);
+      }else if(message.content){
+        if(onCopy)await onCopy(message.content);
+        else await navigator.clipboard.writeText(message.content);
+      }
+      onClose();
+    }catch{setCopyError(image?'Не удалось скопировать картинку. Попробуйте «Сохранить как…».':'Разрешите браузеру доступ к буферу обмена.')}
+  }
 
   const handleDownload = async () => {
     if (mediaSource) {
@@ -199,7 +220,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
           </button>}
 
           {/* Сохранить как... / Копировать */}
-          {mediaSource ? (
+          {mediaSource && (
             <button
               type="button"
               onClick={handleDownload}
@@ -208,14 +229,19 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
               <Download className="w-4 h-4 text-zinc-500 dark:text-zinc-400 stroke-[2.2]" />
               <span>Сохранить как...</span>
             </button>
-          ) : (
+          )}
+          {copyError&&<p role="alert" className="text-xs text-rose-500 px-4 py-2">{copyError}</p>}
+          {mediaSource&&message.media_type==='image'&&<button type="button" onClick={()=>void copy(true)} className="hidden md:flex w-full px-4 py-2.5 items-center gap-3 text-sm font-medium hover:bg-hover">
+            <Copy size={16} className="text-secondary"/>Копировать изображение
+          </button>}
+          {message.content&&(
             <button
               type="button"
-              onClick={handleCopyText}
+              onClick={()=>void copy()}
               className="w-full px-4 py-2.5 flex items-center gap-3 text-sm font-medium hover:bg-hover transition-colors cursor-pointer"
             >
               <Copy className="w-4 h-4 text-zinc-500 dark:text-zinc-400 stroke-[2.2]" />
-              <span>Копировать</span>
+              <span>Копировать текст</span>
             </button>
           )}
 

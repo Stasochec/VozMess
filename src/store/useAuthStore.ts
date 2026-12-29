@@ -26,6 +26,20 @@ interface AuthState {
   clearError: () => void;
 }
 
+// Never persist the login password or put it into reactive state.
+let pendingLogin: { user:string; password:string; until:number } | undefined;
+let expiry: ReturnType<typeof setTimeout> | undefined;
+function stageLogin(user:string,password:string){
+  clearTimeout(expiry);
+  pendingLogin={user,password,until:Date.now()+300000};
+  expiry=setTimeout(()=>{pendingLogin=undefined},300000);
+}
+export function takeLoginPassword(user:string){
+  const pending=pendingLogin;
+  pendingLogin=undefined;
+  clearTimeout(expiry);
+  return pending?.user===user && pending.until>Date.now()?pending.password:undefined;
+}
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   profile: null,
@@ -50,7 +64,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         const sameUser = get().user?.id === user?.id;
         set({ user, session, profile: sameUser && user ? get().profile : null });
         const request = ++profileRequest;
-        if (!user) return;
+        if (!user) {pendingLogin=undefined;clearTimeout(expiry);return;}
         // Supabase auth callbacks must return before making another authenticated request.
         setTimeout(async () => {
           const { data, error } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
@@ -148,6 +162,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
 
       if (data.user) {
+        if(data.session)stageLogin(data.user.id,password);
         const { data: profileData } = await supabase
           .from('profiles')
           .select('*')
@@ -242,6 +257,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       // 4. Подтягиваем профиль
       if (targetUserId) {
+        if(activeSession)stageLogin(targetUserId,password);
         let loadedProfile: Profile | null = null;
         for (let attempt = 0; attempt < 6; attempt++) {
           const { data: p } = await supabase
@@ -280,7 +296,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   signOut: async () => {
     try {
       await import('@/lib/push').then(module => module.disablePush()).catch(() => {});
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({scope:'local'});
     } finally {
       set({ user: null, profile: null, session: null });
     }

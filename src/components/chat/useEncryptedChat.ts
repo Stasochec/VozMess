@@ -22,6 +22,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
   const [attempt, retry] = useState(0);
   const [events, setEvents] = useState<Activity[]>([]);
   const activity = useRef(new Map<string, Activity>());
+  const [finished,setFinished]=useState<string>('');
   const [revision, bump] = useState(0);
   const cache = useRef(new Map<string, Decoded>());
   useEffect(() => {
@@ -79,7 +80,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
             'message_id',
             chunk.map((m) => m.id),
           );
-        if (error) throw Error('Не удалось загрузить сообщения. Нажмите на замок.');
+        if (error) throw Error('Не удалось загрузить сообщения. Откройте «Сквозное шифрование».');
         for (const m of chunk) {
           if (!live) return;
           const payload = data?.find((p) => p.message_id === m.id);
@@ -100,7 +101,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
         if (live) bump((n) => n + 1);
       }
     }
-    void read(chat, key).catch((e) => {
+    void read(chat, key).then(()=>{if(live)setFinished(ids)}).catch((e) => {
       if (live) setIssue(e.message);
     });
     return () => {
@@ -192,8 +193,8 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
     };
   }, [chat, key, targets, members, user]);
   const messages = useMemo(
-    () => materialize(raw, cache.current, user, events),
-    [raw, revision, user, events],
+    () => materialize(raw, cache.current, user, events).filter(m=>!m.is_secure||m.decrypted||issue||finished===ids),
+    [raw, revision, user, events,issue,finished,ids],
   );
   async function send(draft: Draft) {
     if (!chat || !key) throw Error(issue || 'Подготовка шифрования. Повторите отправку.');
@@ -205,5 +206,5 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
     const state = useChatStore.getState();
     if (state.activeChatId === chat && state.accountId === user) void state.fetchMessages(chat);
   }
-  return { messages, key, members, issue, send, refresh: () => retry((n) => n + 1) };
+  return { messages, decrypting:!!ids&&ids!==finished&&!issue, key, members, issue, send, refresh: () => retry((n) => n + 1) };
 }

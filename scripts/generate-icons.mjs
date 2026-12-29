@@ -22,6 +22,20 @@ async function generate() {
   console.log('Generating raster PWA PNG icons with sharp...');
   const svgBuffer = Buffer.from(iconSvg);
 
+  // Android tints the notification badge using only its alpha channel.
+  const badge = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 40 40">
+    <path fill="white" fill-rule="evenodd" d="${mark}"/>
+  </svg>`;
+  const notification = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 56 56">
+    <defs><linearGradient id="orange" x2=".35" y2="1">
+      <stop stop-color="#ff9930"/><stop offset="1" stop-color="#f25a00"/>
+    </linearGradient></defs>
+    <circle cx="28" cy="28" r="28" fill="url(#orange)"/>
+    <path transform="translate(8 8)" fill="white" fill-rule="evenodd" d="${mark}"/>
+  </svg>`;
+  await sharp(Buffer.from(badge)).png().toFile(path.join(publicDir,'notification-badge.png'));
+  await sharp(Buffer.from(notification)).png().toFile(path.join(publicDir,'notification-icon.png'));
+
   // 192x192
   await sharp(svgBuffer)
     .resize(192, 192)

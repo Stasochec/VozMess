@@ -1,3 +1,14 @@
+import {securePreview} from '@/lib/securePreview';
+import type {Message as PreviewMessage} from '@/types';
+function LastText({message,account}:{message:PreviewMessage;account:string}){
+ const [text,setText]=useState('')
+ useEffect(()=>{
+ let active=true;
+ if(account)void securePreview(message,account).then(t=>{if(active)setText(t)}).catch(()=>{if(active)setText('Новое сообщение')});
+ return ()=>{active=false}
+ },[message.id,account])
+ return <>{text}</>
+}
 import {useEffect} from 'react';
 import {isPushEnabled} from '@/lib/push';
 import { messagePreview } from '@/lib/messagePreview';
@@ -272,7 +283,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ) : chat.last_message.sender_id === profile?.id ? (
                             <span className="text-zinc-400">Вы: </span>
                           ) : null}
-                          {messagePreview(chat.last_message.content) || (chat.last_message.gif ? `GIF · ${chat.last_message.gif.title}` : chat.last_message.media_name) || (chat.last_message.media_type === 'image' ? 'Фото' : 'Вложение')}
+                          {chat.last_message.is_secure?<LastText key={chat.last_message.id} message={chat.last_message} account={profile?.id||''}/>:messagePreview(chat.last_message.content) || (chat.last_message.gif ? `GIF · ${chat.last_message.gif.title}` : chat.last_message.media_name) || (chat.last_message.media_type === 'image' ? 'Фото' : 'Вложение')}
                         </>
                       ) : (
                         'Нет сообщений'

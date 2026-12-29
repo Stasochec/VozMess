@@ -22,7 +22,7 @@ export function PushSettings({ preview }: { preview: boolean }) {
         <div>
           <h3 className="font-semibold text-sm">Фоновые уведомления</h3>
           <p className="text-xs text-secondary mt-1">
-            Даже при закрытом приложении. Текст зашифрованных сообщений скрыт.
+            Даже при закрытом приложении. Предпросмотр расшифровывается на этом устройстве.
           </p>
         </div>
         <button
@@ -68,6 +68,8 @@ export function PushSettings({ preview }: { preview: boolean }) {
               await worker.showNotification('Vozduxan', {
                 body: 'Проверка показа уведомлений на этом устройстве',
                 tag: 'vozduxan-test',
+                    icon: new URL('notification-icon.png', worker.scope).href,
+                    badge: new URL('notification-badge.png', worker.scope).href,
               });
             } catch {
               setError('Проверьте разрешения на уведомления в системе.');

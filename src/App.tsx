@@ -1,3 +1,4 @@
+import {SessionGate} from '@/components/auth/SessionGate';
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { Sidebar } from '@/components/sidebar/Sidebar';
@@ -25,7 +26,7 @@ const UserProfileModal = lazy(() => import('@/components/profile/UserProfileModa
 const GroupProfileModal = lazy(() => import('@/components/profile/GroupProfileModal').then(module => ({ default: module.GroupProfileModal })));
 
 function MessengerScreen() {
-  useMobileViewport();
+
   const { init: initAuth, user, isInitialLoading, recovery } = useAuthStore();
   const { fetchChats, startSession, stopSession, activeChatId, setActiveChatId, accountId } =
     useChatStore(useShallow(state => ({ fetchChats: state.fetchChats, startSession: state.startSession, stopSession: state.stopSession, activeChatId: state.activeChatId, setActiveChatId: state.setActiveChatId, accountId: state.accountId })));
@@ -57,7 +58,7 @@ function MessengerScreen() {
   }, [wallpaper, accent, density]);
 
   useEffect(() => {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#1c1d21' : '#ffffff');
+
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
@@ -265,11 +266,17 @@ function MessengerScreen() {
 }
 
 export default function App() {
+  const theme=useThemeStore(state=>state.theme);
+  useEffect(()=>{
+    document.documentElement.classList.toggle('dark',theme==='dark');
+    document.documentElement.style.colorScheme=theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme==='dark'?'#111216':'#ffffff');
+  },[theme]);
   return (
     <ErrorBoundary>
       <HashRouter>
         <Routes>
-          <Route path="*" element={<MessengerScreen />} />
+          <Route path="*" element={isSupabaseConfigured()?<SessionGate><MessengerScreen /></SessionGate>:<ConfigErrorScreen />} />
         </Routes>
       </HashRouter>
     </ErrorBoundary>

@@ -30,3 +30,4 @@ dist-ssr
 
 # Local agent/tooling settings
 .claude/
+/public/push-preview.js

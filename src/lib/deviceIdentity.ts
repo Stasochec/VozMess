@@ -3,28 +3,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import type { PrivateKey } from 'openpgp';
 import { createSecureIdentity, unlockSecureIdentity, type SecureRecipient } from './secureCrypto';
 
-type DeviceRecord = { key: CryptoKey; iv: Uint8Array<ArrayBuffer>; sealed: ArrayBuffer };
-async function record(id: string, value?: DeviceRecord): Promise<DeviceRecord | undefined> {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('vozduxan-devices', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('identities');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
-  });
-  try {
-    return await new Promise<DeviceRecord | undefined>((resolve, reject) => {
-      const tx = db.transaction('identities', value ? 'readwrite' : 'readonly');
-      const store = tx.objectStore('identities');
-      const read = value ? undefined : store.get(id);
-      if (value) store.put(value, id);
-      tx.oncomplete = () => resolve(read?.result);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
+import {record,localIdentity} from './deviceVault'
 export function assertAccount(user: string) {
   if (!user || useAuthStore.getState().user?.id !== user) throw Error('Войдите снова.');
 }
@@ -70,18 +49,7 @@ async function init(user: string) {
     if (insert.error.code === '23505') throw Error('Ключ уже создан. Обновите страницу.');
     throw Error('Не удалось зарегистрировать ключ. Повторите попытку.');
   }
-  const id = user + ':' + data.fingerprint;
-  const saved = await record(id);
-  if (!saved) throw Error('На этом устройстве нужен перенос ключа. Нажмите на замок.');
-  const bytes = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: saved.iv, additionalData: new TextEncoder().encode(id) },
-    saved.key,
-    saved.sealed,
-  );
-  const key = await (await import('openpgp')).readPrivateKey({ armoredKey: new TextDecoder().decode(bytes) });
-  if (!key.isDecrypted() || key.getFingerprint() !== data.fingerprint)
-    throw Error('Не удалось открыть ключ.');
-  return key;
+  return localIdentity(user,data.fingerprint);
 }
 export async function roster(chat: string, user: string, key: PrivateKey) {
   const { data, error } = await supabase.rpc('secure_chat_roster', { p_chat_id: chat });
@@ -98,5 +66,6 @@ export async function roster(chat: string, user: string, key: PrivateKey) {
     trusted[m.user_id] = m.fingerprint;
   }
   localStorage.setItem(name, JSON.stringify(trusted));
+  await record('trusted:'+user,trusted);
   return { members, trusted };
 }

@@ -118,7 +118,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       : 'text-[16px]';
 
   if (message.is_secure && !message.decrypted) return <div className={`flex px-4 ${isOutgoing ? 'justify-end' : 'justify-start'}`}>
-    <button type="button" onClick={onOpenSecure} className="flex gap-2 items-center p-3 rounded-xl bg-field border border-line text-sm text-accent"><Lock size={16} />Защищённое сообщение <span className="text-xs text-secondary">{formatMessageTime(message.created_at)}</span></button>
+    <button type="button" onClick={onOpenSecure} className="flex gap-2 items-center p-3 rounded-xl bg-field border border-line text-sm text-accent"><Lock size={16} />Открыть с помощью ключа <span className="text-xs text-secondary">{formatMessageTime(message.created_at)}</span></button>
   </div>;
 
   // 1. SYSTEM MESSAGES / GOD ANNOUNCEMENTS
