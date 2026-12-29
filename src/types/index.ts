@@ -28,6 +28,14 @@ export interface ChatMember {
   profile?: Profile;
 }
 
+export interface GifMedia {
+  provider: 'vozdux' | 'commons' | 'giphy';
+  url: string;
+  title: string;
+  sourceUrl?: string;
+  attribution?: string;
+}
+
 export interface Message {
   id: string;
   chat_id: string;
@@ -39,6 +47,7 @@ export interface Message {
   media_size?: number | null;
   album_id?: string | null;
   is_poll?: boolean;
+  gif?: GifMedia | null;
   forwarded_from_name?: string | null;
   is_system: boolean;
   created_at: string;

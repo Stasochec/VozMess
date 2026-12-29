@@ -42,7 +42,7 @@ function Thumbnail({ item }: { item: SearchResult }) {
     return () => { cancelled = true; clearInterval(timer); };
   }, [item.media_url, item.expires_at]);
   return url
-    ? <img src={url} alt={item.media_name || 'Фото'} loading="lazy" className="w-full aspect-square object-cover rounded-lg" onError={() => setUrl(null)} />
+    ? <img src={url} alt={item.media_name || 'Фото'} loading="lazy" referrerPolicy="no-referrer" className="w-full aspect-square object-cover rounded-lg" onError={() => setUrl(null)} />
     : <span className="grid place-items-center aspect-square bg-zinc-500/10 rounded-lg"><Image className="w-6 h-6 text-zinc-400" /></span>;
 }
 

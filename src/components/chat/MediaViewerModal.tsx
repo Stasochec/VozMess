@@ -210,6 +210,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               <img
                 src={mediaUrl}
                 alt="Просмотр медиа"
+                referrerPolicy="no-referrer"
                 onLoad={() => setIsLoading(false)}
                 onError={() => {
                   setIsLoading(false);

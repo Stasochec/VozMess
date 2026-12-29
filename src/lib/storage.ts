@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { localGifUrl } from './gifMedia';
 
 export const CHAT_MEDIA_BUCKET = 'chat-media';
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -10,6 +11,7 @@ export const resolveMediaUrl = async (value?: string | null, expiresAt?: string)
     ? Math.min(SIGNED_URL_TTL_SECONDS, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000))
     : SIGNED_URL_TTL_SECONDS;
   if (!Number.isFinite(ttl) || ttl <= 0) return null;
+  if (value.startsWith('vozdux:')) return localGifUrl(value);
   const legacyPrefix = '/storage/v1/object/public/chat-media/';
   const path = value.includes(legacyPrefix) ? value.split(legacyPrefix)[1] : value;
   if (/^https?:\/\//i.test(path)) return path;

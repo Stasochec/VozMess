@@ -1,7 +1,7 @@
 {
   "name": "vozduxan-messenger",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -29,6 +29,7 @@
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "gifenc": "^1.0.3",
     "postcss": "^8.5.2",
     "sharp": "^0.33.5",
     "tailwindcss": "^3.4.17",

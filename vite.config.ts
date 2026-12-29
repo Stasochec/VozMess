@@ -71,8 +71,11 @@ export default defineConfig({
       workbox: {
         importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
-        globIgnores: ['**/EmojiPicker-*.js', '**/deferredPicker-*.js'],
-        runtimeCaching: [{ urlPattern: /\/assets\/(EmojiPicker|deferredPicker)-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'emoji-catalog', expiration: { maxEntries: 4, maxAgeSeconds: 30 * 24 * 60 * 60 } } }],
+        globIgnores: ['**/EmojiPicker-*.js', '**/deferredPicker-*.js', '**/GifPicker-*.js', '**/emoji/*.png'],
+        runtimeCaching: [
+          { urlPattern: /\/assets\/(EmojiPicker|deferredPicker|GifPicker)-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'emoji-catalog', expiration: { maxEntries: 8, maxAgeSeconds: 30 * 24 * 60 * 60 } } },
+          { urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/(emoji\/[a-z]+\.png|gifs\/[a-z]+\.gif)$/.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'vozduxan-emoji-pack-31', expiration: { maxEntries: 24, maxAgeSeconds: 30 * 24 * 60 * 60 } } },
+        ],
       },
     }),
   ],

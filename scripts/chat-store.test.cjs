@@ -389,6 +389,26 @@ test('document metadata is retained in the outbox and sent with the original nam
   store.getState().stopSession();
 });
 
+test('GIF messages without text or private attachments preserve their provider metadata offline and on send', async () => {
+  const { store, calls, handlers, setOnline } = harness();
+  const gif = { provider: 'commons', url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Example.gif', title: 'Example', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Example.gif', attribution: 'Author · CC BY-SA 4.0' };
+  setOnline(false);
+  assert.equal(store.getState().sendMessage('A', '', undefined, 'image', null, undefined, gif), true);
+  const queued = store.getState().outbox[0];
+  assert.deepEqual(queued.gif, gif);
+  assert.equal(queued.media_url, null);
+  assert.equal(queued.delivery_status, 'queued');
+  setOnline(true);
+  handlers.messages = q => ({ data: { ...row('A', q.value?.id, q.value?.content, 'me'), ...q.value }, error: null });
+  await store.getState().retryMessage(queued.id);
+  const inserted = calls.find(q => q.table === 'messages' && q.action === 'insert');
+  assert.deepEqual(inserted.value.gif, gif);
+  assert.equal(inserted.value.id, queued.id);
+  assert.equal(inserted.value.media_url, null);
+  assert.equal(store.getState().outbox.length, 0);
+  store.getState().stopSession();
+});
+
 test('channel members can read but only owners and admins queue posts', async () => {
   const { store, handlers, calls } = harness();
   store.setState({ chats: [{ ...chat('A'), type: 'channel', my_role: 'member' }] });

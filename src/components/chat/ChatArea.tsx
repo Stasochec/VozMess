@@ -50,6 +50,8 @@ import { AnimatePresence, useReducedMotion } from 'framer-motion';
 import { CreatePoll } from './PollCard';
 import { ChannelComments } from './ChannelComments';
 import { ChartNoAxesColumn, MessageCircle } from 'lucide-react';
+import { canUseCustomEmoji, customEmojiPattern, getCustomEmoji } from '@/lib/customEmoji';
+import { EmojiGlyph } from './CustomEmoji';
 
 const EmojiPicker = lazy(() => import('./EmojiPicker'));
 const typingChannelRemovals = new Map<string, Promise<unknown>>();
@@ -691,6 +693,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       uploadingRef.current || isCompressing) return;
     const chatId = activeChat.id;
     const content = inputContent.trim();
+    if (!editingMessage && !canUseCustomEmoji(profile) && Array.from(content.matchAll(customEmojiPattern)).some(match => getCustomEmoji(match[0]))) {
+      setUploadErrorMsg('Кастомные эмодзи доступны подписчикам Vozdux++.');
+      return;
+    }
     const draft = useChatStore.getState().drafts[chatId];
     uploadingRef.current = true;
     setIsUploading(true);
@@ -797,17 +803,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     ? (plural === 'one' ? 'подписчик' : plural === 'few' ? 'подписчика' : 'подписчиков')
     : (plural === 'one' ? 'участник' : plural === 'few' ? 'участника' : 'участников');
 
-  const photos = viewingMedia ? messages.filter(message => message.media_type === 'image' && message.media_url && Date.parse(message.expires_at) > Date.now()) : [];
+  const photos = viewingMedia ? messages.filter(message => message.media_type === 'image' && (message.media_url || message.gif) && Date.parse(message.expires_at) > Date.now()) : [];
   const photoIndex = photos.findIndex(message => message.id === viewingMedia?.messageId);
   const openPhoto = async (index: number) => {
     const message = photos[index];
     if (!message || !viewingMedia) return;
     const sourceId = viewingMedia.messageId;
-    const url = await resolveMediaUrl(message.media_url, message.expires_at);
+    const url = await resolveMediaUrl(message.media_url || message.gif?.url, message.expires_at);
     if (!url || !mountedRef.current) return;
     setViewingMedia(current => current?.messageId === sourceId ? {
       url, type: message.media_type, caption: message.content, senderName: message.sender?.display_name,
-      createdAt: message.created_at, fileName: message.media_name, messageId: message.id,
+      createdAt: message.created_at, fileName: message.gif ? `${message.gif.title}.gif` : message.media_name, messageId: message.id,
     } : current);
   };
 
@@ -935,7 +941,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             <div className="min-w-0 truncate">
               <span className="font-semibold text-accent mr-1.5">Закреплено {pinnedMessages.length > 1 ? `${pinIndex % pinnedMessages.length + 1}/${pinnedMessages.length}` : ''}</span>
               <span className="text-zinc-700 dark:text-zinc-300">
-                {messagePreview(pinnedMessage.content) || (pinnedMessage.media_url ? 'Фото' : 'Сообщение')}
+                {messagePreview(pinnedMessage.content) || (pinnedMessage.gif ? `GIF · ${pinnedMessage.gif.title}` : pinnedMessage.media_url ? 'Фото' : 'Сообщение')}
               </span>
             </div>
           </button>
@@ -1117,7 +1123,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 Ответ {replyingMessage.sender?.display_name || 'пользователю'}:
               </span>
               <span className="text-zinc-400 truncate block text-[13px]">
-                {messagePreview(replyingMessage.content) || 'Медиафайл'}
+                {messagePreview(replyingMessage.content) || (replyingMessage.gif ? `GIF · ${replyingMessage.gif.title}` : 'Медиафайл')}
               </span>
             </div>
           </div>
@@ -1161,7 +1167,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       {showEmojiPicker && canPost && !isSelectMode && (
         <div className="emoji-panel pop-in absolute bottom-16 left-3 right-3 sm:left-auto sm:right-20 bg-surface rounded-2xl shadow-xl z-30 w-auto sm:w-[350px]">
           <Suspense fallback={<div className="p-4 text-sm text-secondary">Загрузка эмодзи…</div>}>
-            <EmojiPicker onSelect={emoji => {
+            <EmojiPicker onGifSelect={!editingMessage && !isUploading && !isCompressing ? gif => {
+              if (!sendMessage(activeChat.id, '', undefined, 'image', replyingMessage?.id, undefined, gif)) {
+                setUploadErrorMsg('Не удалось отправить GIF.'); return;
+              }
+              setShowEmojiPicker(false);
+              setReplyingMessage(null);
+              if (sendSoundEnabled) soundEffects.playSent();
+              atBottomRef.current = true;
+              messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
+            } : undefined} onSelect={emoji => {
               const start = textareaRef.current?.selectionStart ?? cursorPosition;
               const end = textareaRef.current?.selectionEnd ?? start;
               const text = inputContent.slice(0, start) + emoji + inputContent.slice(end);
@@ -1249,6 +1264,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </footer>
       ) : (
         <footer className="composer">
+          {Array.from(inputContent.matchAll(customEmojiPattern)).some(match => getCustomEmoji(match[0])) && <div className="flex gap-1.5 items-center max-w-full overflow-x-auto rounded-lg px-2 py-1 mb-1 bg-surface" aria-label="Кастомные эмодзи в сообщении"><span className="text-[11px] text-secondary shrink-0">Vozdux++</span>{Array.from(inputContent.matchAll(customEmojiPattern)).filter(match => getCustomEmoji(match[0])).slice(0, 30).map(match => <EmojiGlyph key={match.index} token={match[0]} />)}</div>}
           {mentionSuggestions.length > 0 && <div className="composer-options slide-in">
             {mentionSuggestions.map(member => <button type="button" className="mention-option" key={member.id}
               onMouseDown={e => e.preventDefault()} onClick={() => selectMention(member.username)}>

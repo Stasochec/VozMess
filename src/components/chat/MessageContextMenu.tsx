@@ -15,6 +15,7 @@ import {
 import { Message } from '@/types';
 import { formatMessageDay, formatMessageTime } from '@/lib/dateUtils';
 import { resolveMediaUrl, downloadMedia } from '@/lib/storage';
+import { validGif } from '@/lib/gifMedia';
 
 const EmojiPicker = lazy(() => import('./EmojiPicker'));
 
@@ -56,6 +57,8 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [expanded, setExpanded] = useState(false);
+  const gif = message.gif && validGif(message.gif) ? message.gif : null;
+  const mediaSource = message.media_url || gif?.url;
   const reactions = ['👍', '❤️', '🔥', '😂', '😮', '😢'];
 
   useEffect(() => {
@@ -76,13 +79,13 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
   };
 
   const handleDownload = async () => {
-    if (message.media_url) {
+    if (mediaSource) {
       if (onSaveMedia) {
-        onSaveMedia(message.media_url);
+        onSaveMedia(mediaSource);
       } else {
-        const url = await resolveMediaUrl(message.media_url, message.expires_at);
+        const url = await resolveMediaUrl(mediaSource, message.expires_at);
         if (url) {
-          try { await downloadMedia(url, message.media_name || 'attachment'); }
+          try { await downloadMedia(url, gif ? `${gif.title}.gif` : message.media_name || 'attachment'); }
           catch { window.alert('Не удалось скачать файл.'); }
         }
       }
@@ -188,7 +191,7 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
           </button>}
 
           {/* Сохранить как... / Копировать */}
-          {message.media_url ? (
+          {mediaSource ? (
             <button
               type="button"
               onClick={handleDownload}

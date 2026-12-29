@@ -9,6 +9,10 @@ import { messagePreview } from '@/lib/messagePreview';
 import { useMessageGesture } from '@/hooks/useMessageGesture';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { PollCard } from './PollCard';
+import { EmojiGlyph } from './CustomEmoji';
+import { canUseCustomEmoji, getCustomEmoji } from '@/lib/customEmoji';
+import { useAuthStore } from '@/store/useAuthStore';
+import { validGif } from '@/lib/gifMedia';
 
 interface MessageBubbleProps {
   message: Message;
@@ -74,27 +78,30 @@ export const MessageBubble = React.memo(function MessageBubble({
   const fontSize = useSettingsStore(state => state.fontSize);
   const mediaRef = useRef<HTMLDivElement>(null);
   const [nearMedia, setNearMedia] = useState(false);
+  const premium = useAuthStore(state => canUseCustomEmoji(state.profile));
+  const gif = message.gif && validGif(message.gif) ? message.gif : null;
+  const mediaSource = message.media_url || gif?.url;
   useEffect(() => {
-    if (!message.media_url) return;
+    if (!mediaSource) return;
     const element = mediaRef.current;
     if (!element || typeof IntersectionObserver === 'undefined') { setNearMedia(true); return; }
     const observer = new IntersectionObserver(entries => { setNearMedia(entries.some(entry => entry.isIntersecting)); }, { rootMargin: '600px' });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [message.media_url]);
+  }, [mediaSource]);
 
   useEffect(() => {
-    if (!message.media_url || !nearMedia) return;
+    if (!mediaSource || !nearMedia) return;
     let cancelled = false;
     const refresh = () => {
-      void resolveMediaUrl(message.media_url, message.expires_at).then(url => {
+      void resolveMediaUrl(mediaSource, message.expires_at).then(url => {
         if (!cancelled) { setResolvedMediaUrl(url); setMediaFailed(!url); }
       }).catch(() => { if (!cancelled) setMediaFailed(true); });
     };
     refresh();
-    const timer = setInterval(refresh, 5 * 60 * 1000);
+    const timer = gif ? undefined : setInterval(refresh, 5 * 60 * 1000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [message.media_url, message.expires_at, nearMedia]);
+  }, [mediaSource, message.expires_at, nearMedia, gif]);
 
   const isOutgoing = message.sender_id === currentUserId;
   const ttl = getRemainingTTL(message.expires_at, message.created_at);
@@ -247,7 +254,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         {message.reply_to_id && !message.reply_to && <p className="mb-2 border-l-2 border-orange-500 pl-2 text-xs text-zinc-500 dark:text-zinc-400">Исходное сообщение недоступно</p>}
 
         {/* Media attachment */}
-        {message.media_url && (
+        {mediaSource && (
           <div
             ref={mediaRef}
             onClick={(e) => {
@@ -263,7 +270,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                 message.content,
                 message.sender?.display_name,
                 message.created_at,
-                message.media_name,
+                gif ? `${gif.title}.gif` : message.media_name,
                 message.id
               );
             }}
@@ -282,10 +289,13 @@ export const MessageBubble = React.memo(function MessageBubble({
               <>
                 <img
                   src={resolvedMediaUrl}
-                  alt="Вложение"
+                  alt={gif?.title || 'Вложение'}
+                  referrerPolicy="no-referrer"
+                  onError={() => { setMediaFailed(true); setResolvedMediaUrl(null); }}
                   className="w-full max-h-80 sm:max-h-96 object-contain rounded-xl transition-transform duration-200 group-hover/img:scale-[1.01]"
                   loading="lazy"
                 />
+                {gif && <span className="absolute top-2 left-2 rounded-md bg-black/55 text-white text-[10px] px-1.5 py-0.5 font-semibold">GIF</span>}
                 <div className="absolute inset-0 bg-black/30 opacity-0 group-hover/img:opacity-100 transition-opacity rounded-xl flex items-center justify-center pointer-events-none">
                   <div className="p-2 rounded-full bg-black/60 text-white shadow-lg">
                     <ZoomIn className="w-5 h-5" />
@@ -300,6 +310,7 @@ export const MessageBubble = React.memo(function MessageBubble({
             )}
           </div>
         )}
+        {gif && <div className="text-[10px] leading-snug max-w-[300px] break-words text-secondary mb-1">{gif.sourceUrl ? <a href={gif.sourceUrl} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="underline" title={gif.title}>{gif.attribution}</a> : <span>Vozduxan GIF</span>}</div>}
 
         {/* Content */}
         {message.content && (
@@ -358,6 +369,9 @@ export const MessageBubble = React.memo(function MessageBubble({
               <button
                 key={r.emoji}
                 type="button"
+                disabled={Boolean(getCustomEmoji(r.emoji)) && !premium && !r.reacted_by_me}
+                aria-pressed={r.reacted_by_me}
+                title={getCustomEmoji(r.emoji)?.name || r.emoji}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleReaction?.(message.id, r.emoji);
@@ -368,7 +382,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                     : 'bg-black/10 dark:bg-white/10 text-zinc-700 dark:text-zinc-200 hover:bg-black/15 dark:hover:bg-white/15'
                 }`}
               >
-                <span>{r.emoji}</span>
+                <EmojiGlyph token={r.emoji} />
                 <span className="tabular-nums font-medium">{r.count}</span>
               </button>
             ))}

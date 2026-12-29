@@ -257,7 +257,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ) : chat.last_message.sender_id === profile?.id ? (
                             <span className="text-zinc-400">Вы: </span>
                           ) : null}
-                          {messagePreview(chat.last_message.content) || chat.last_message.media_name || (chat.last_message.media_type === 'image' ? 'Фото' : 'Вложение')}
+                          {messagePreview(chat.last_message.content) || (chat.last_message.gif ? `GIF · ${chat.last_message.gif.title}` : chat.last_message.media_name) || (chat.last_message.media_type === 'image' ? 'Фото' : 'Вложение')}
                         </>
                       ) : (
                         'Нет сообщений'

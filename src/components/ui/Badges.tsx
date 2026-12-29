@@ -34,7 +34,9 @@ export const VozduxPlusBadge: React.FC<{ size?: number; className?: string }> = 
 }) => {
   return (
     <span
-      title="Статус Vozdux++"
+      title="Подписка Vozdux++"
+      role="img"
+      aria-label="Подписка Vozdux++"
       className={`inline-flex items-center justify-center flex-shrink-0 align-middle ${className}`}
       style={{ width: size, height: size }}
     >
@@ -45,10 +47,10 @@ export const VozduxPlusBadge: React.FC<{ size?: number; className?: string }> = 
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <path
-          d="M12 2L13.8 8.6L20 9.8L15.3 14.1L16.8 20.5L12 17.2L7.2 20.5L8.7 14.1L4 9.8L10.2 8.6L12 2Z"
-          fill="#FF7A00"
-        />
+        <path d="M9 1.5h8.5L23 7l-2 10-6 5.5H6.5L1 17 3 7Z" fill="#B8490B" />
+        <path d="M9 1.5h8.5L23 7l-2.2 8.5-6 5H6.5L1 15l2-8Z" fill="#FF7A00" />
+        <path d="m9 2.8-4.8 4.4-1.5 6.3L12 3.6h5.2l-1.5-.8Z" fill="#FFC36E" />
+        <path d="M8.7 8.2v8.3m-4.1-4.15h8.2M16.4 5.2v7.4m-3.7-3.7h7.4" stroke="#FFF9EE" strokeWidth="2.25" strokeLinecap="round" />
       </svg>
     </span>
   );
