@@ -1,7 +1,12 @@
 export type UserRole = 'owner' | 'moderator' | 'user';
 export type ChatType = 'direct' | 'group' | 'channel';
 
+export interface PlusLook {
+ tone:string;badge:string;banner:string;status:string;until:number;avatar:string;effect:string;revision?:number
+}
 export interface Profile {
+  plus_number?:number;
+  plus_style?:PlusLook;
   id: string;
   username: string;
   display_name: string;
@@ -48,6 +53,7 @@ export interface Message {
   album_id?: string | null;
   is_poll?: boolean;
   is_secure?: boolean;
+  effect?:string;
   decrypted?: boolean;
   poll?: {options:string[];counts:number[];mine:number|null};
   comments?: {id:string;user_id:string;content:string;created_at:string;author:{display_name:string}}[];

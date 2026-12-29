@@ -1,3 +1,6 @@
+import {canUseCustomEmoji} from '@/lib/customEmoji'
+import {look,PlusStatus,useExtras} from '@/lib/plus'
+import type {ChatFolder as Folder} from '@/store/useSettingsStore'
 import {securePreview} from '@/lib/securePreview';
 import type {Message as PreviewMessage} from '@/types';
 function LastText({message,account}:{message:PreviewMessage;account:string}){
@@ -106,9 +109,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Strict God check: only @stasochec with owner role
   const isGod = Boolean(profile?.role === 'owner');
 
+  const lab=useExtras(s=>s.lab&&s.owner===profile?.id)
+  const belongs=(folder:Folder,chat:Chat)=>{
+    if(folder.chatIds.includes(chat.id))return true
+    if(!canUseCustomEmoji(profile))return false
+    const pref=chatPreferences[chat.id]
+    switch(folder.rule){
+      case 'muted':return !!pref?.muted
+      case 'draft':return !!drafts[chat.id]
+      case 'unread':return !!chat.unread_count||!!pref?.marked_unread
+      case 'pinned':return !!pref?.pinned_at
+      case 'admin':return chat.my_role==='admin'||chat.my_role==='owner'
+      default:return false
+    }
+  }
   // Filter chats by folder tab and search query
   const filteredChats = chats.filter((chat) => {
-    if (customFolder && !customFolder.chatIds.includes(chat.id)) return false;
+    if (customFolder && !belongs(customFolder,chat)) return false;
     if (Boolean(chatPreferences[chat.id]?.archived_at) !== (activeFilter === 'archived')) return false;
     if (activeFilter === 'unread' && !chat.unread_count && !chatPreferences[chat.id]?.marked_unread) return false;
     if (activeFilter === 'direct' && chat.type !== 'direct') return false;
@@ -186,7 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
       <div className="flex gap-2 items-center px-3 pb-1 overflow-x-auto text-xs border-b border-line">
-        {folders.map(folder => <button key={folder.id} type="button" aria-pressed={customFolderId === folder.id} onClick={() => { setActiveFilter('all'); setCustomFolderId(folder.id); }} className={'shrink-0 rounded-lg px-2 py-1 ' + (customFolderId === folder.id ? 'bg-orange-500/15 text-accent' : 'text-secondary')}>{folder.name}</button>)}
+        {folders.map(folder => <button key={folder.id} type="button" aria-pressed={customFolderId === folder.id} onClick={() => { setActiveFilter('all'); setCustomFolderId(folder.id); }} className={'shrink-0 rounded-lg px-2 py-1 ' + (customFolderId === folder.id ? 'bg-orange-500/15 text-accent' : 'text-secondary')}>{folder.name}{lab&&<b className="ml-1.5 text-accent">{chats.filter(c=>belongs(folder,c)).reduce((n,c)=>n+(c.unread_count||0),0)||''}</b>}</button>)}
         <button type="button" className="shrink-0 text-secondary px-2 py-1" onClick={() => setFolderEditorOpen(true)}>+ Папки</button>
       </div>
       {folderEditorOpen && profile && <FolderEditor chats={chats} folders={folders} onChange={next => setFolders(profile.id, next)} onClose={() => setFolderEditorOpen(false)} />}
@@ -230,7 +247,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button type="button" className="absolute inset-0 z-10 rounded-lg" aria-label={`Открыть чат ${name}`} aria-current={isActive ? 'true' : undefined} onClick={() => setActiveChatId(chat.id)} />
                 {chat.is_saved ? <div className="w-12 h-12 shrink-0 rounded-full grid place-items-center bg-orange-500 text-white"><Bookmark className="w-5 h-5" /></div> : <Avatar
                   name={name}
-                  src={avatarSrc}
+                  profile={chat.other_user} src={avatarSrc}
                   size="md"
                   isOnline={
                     chat.type === 'direct' && chat.other_user
@@ -242,19 +259,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between mb-1">
                     <div className="flex items-center gap-1.5 min-w-0 pr-1">
-                      <span className="font-semibold text-[15px] text-zinc-900 dark:text-zinc-100 truncate">
+                      <span data-tone={look(chat.other_user).tone} className="font-semibold text-[15px] text-zinc-900 dark:text-zinc-100 truncate">
                         {name}
                       </span>
                       {chatPreferences[chat.id]?.pinned_at && <Pin className="w-3 h-3 shrink-0 text-orange-500" />}
                       {chat.type === 'channel' && <Megaphone className="w-3.5 h-3.5 shrink-0 text-orange-500" />}
                       {chatPreferences[chat.id]?.muted && <BellOff className="w-3 h-3 shrink-0 text-zinc-400" />}
                       {chat.other_user && (
-                        <UserBadges
+                        <><PlusStatus profile={chat.other_user}/><UserBadges variant={look(chat.other_user).badge}
                           role={chat.other_user.role}
                           username={chat.other_user.username}
                           isVerified={chat.other_user.is_verified}
                           hasVozduxPlus={chat.other_user.has_vozdux_plus}
-                        />
+                        /></>
                       )}
                     </div>
                     {chat.last_message && (
@@ -339,7 +356,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ duration: 0.2, ease: 'easeOut' }}
             onClick={e => e.stopPropagation()}>
             <div className="flex justify-between items-start">
-              <Avatar name={profile?.display_name || 'Vozduxan'} src={profile?.avatar_url} size="lg" />
+              <Avatar profile={profile} name={profile?.display_name || 'Vozduxan'} src={profile?.avatar_url} size="lg" />
               <button className="tool" aria-label="Закрыть меню" onClick={() => setIsDrawerOpen(false)}><X /></button>
             </div>
             <div className="flex gap-2 items-center mt-3 font-semibold">

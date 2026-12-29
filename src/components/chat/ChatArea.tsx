@@ -1,3 +1,5 @@
+import {look,burst,PlusStatus,useExtras} from '@/lib/plus'
+import {HistoryRow} from './HistoryRow'
 import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import {
   ArrowLeft,
@@ -100,13 +102,21 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const { isUserOnline, getLastSeen } = usePresenceStore();
 
   const [showSearch, setShowSearch] = useState(false);
+  const extra=useExtras()
+  const premium=canUseCustomEmoji(profile)
+  const maxMB=premium?45:25
   const secure=useEncryptedChat(user?.id||'',activeChatId,rawMessages);
   const {messages}=secure;
   async function toggleReaction(id:string,emoji:string){
     const active=!messages.find(m=>m.id===id)?.reactions?.some(r=>r.emoji===emoji&&r.reacted_by_me);
+    if(active&&premium)burst(document.querySelector('#message-'+CSS.escape(id)+' .bubble'),emoji==='🔥'?'fire':emoji==='❤️'?'heart':'party')
     try {await secure.send({text:'',reaction:{target:id,emoji,active}})}
     catch(error){setUploadErrorMsg(error instanceof Error?error.message:'Не удалось отправить реакцию.')}
   }
+  const handlers=useRef({toggleReaction,onOpenUserProfile})
+  React.useLayoutEffect(()=>{handlers.current={toggleReaction,onOpenUserProfile}})
+  const stableReaction=useCallback((id:string,emoji:string)=>handlers.current.toggleReaction(id,emoji),[])
+  const stableProfile=useCallback((p:Profile)=>handlers.current.onOpenUserProfile?.(p),[])
   const [toolsOpen,setToolsOpen]=useState(false);
   const [showSecure, setShowSecure] = useState(false);
   const [showScheduled, setShowScheduled] = useState(false);
@@ -371,6 +381,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     if (previous === undefined || !latestMessage || reduceMotion || !atBottomRef.current) return;
     if (previous !== (messages[messages.length - 2]?.id ?? null)) return;
     const bubble = document.getElementById('message-' + latestMessage.id)?.querySelector('.bubble');
+    if(latestMessage.effect&&previous&&Date.now()-Date.parse(latestMessage.created_at)<10000)burst(bubble as HTMLElement,latestMessage.effect)
     bubble?.animate([
       { opacity: 0.3, transform: 'translateY(9px) scale(.98)' },
       { opacity: 1, transform: 'none' },
@@ -483,8 +494,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // Process and compress chosen file (from input, paste, or drag & drop)
   const processSelectedFile = async (file: File) => {
     if (uploadingRef.current || !canPost) return;
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      setUploadErrorMsg('Максимальный размер вложения — 25 МБ.');
+    if (file.size > maxMB*1048576) {
+      setUploadErrorMsg(`Максимальный размер вложения — ${maxMB} МБ.`);
       return;
     }
     const request = ++attachmentRequest.current;
@@ -530,8 +541,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const selectFiles = (files: File[]) => {
     if (!files.length || uploadingRef.current || !canPost) return;
-    if (files.length > 10 || files.some(file => file.size > MAX_ATTACHMENT_BYTES)) {
-      setUploadErrorMsg('Можно выбрать до 10 файлов по 25 МБ.'); return;
+    if (files.length > 10 || files.some(file => file.size > maxMB*1048576)) {
+      setUploadErrorMsg(`Можно выбрать до 10 файлов по ${maxMB} МБ.`); return;
     }
     setExtraFiles(files.slice(1));
     void processSelectedFile(files[0]);
@@ -840,6 +851,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
+      data-bubbles={premium?extra.bubble:'round'}
+      style={premium&&extra.wall?{backgroundImage:'url("'+extra.wall+'")',backgroundSize:'cover',backgroundPosition:'center'}:undefined}
       className="conversation flex-1 min-w-0 flex flex-col h-full chat-wallpaper overflow-hidden relative"
     >
       {/* DRAG & DROP OVERLAY */}
@@ -852,7 +865,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             Отпустите файл для отправки
           </h3>
           <p className="text-xs text-zinc-200 mt-1">
-            Максимальный размер 25 МБ
+            Максимальный размер {maxMB} МБ
           </p>
         </div>
       )}
@@ -884,7 +897,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             title={activeChat.is_saved ? undefined : "Открыть информацию"}
           />
             <Avatar
-              name={chatTitle}
+              profile={activeChat.other_user} name={chatTitle}
               src={chatAvatar}
               size="md"
               isOnline={
@@ -895,11 +908,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 overflow-hidden">
-                <h3 className="font-semibold text-[16px] text-zinc-900 dark:text-zinc-100 truncate">
+                <h3 data-tone={look(activeChat.other_user).tone} className="font-semibold text-[16px] text-zinc-900 dark:text-zinc-100 truncate">
                   {chatTitle}
                 </h3>
                 {activeChat.type === 'direct' && activeChat.other_user && (
-                  <><span className="hidden md:flex min-w-0"><UserBadges
+                  <><PlusStatus profile={activeChat.other_user}/><span className="hidden md:flex min-w-0"><UserBadges variant={look(activeChat.other_user).badge}
                     role={activeChat.other_user.role}
                     username={activeChat.other_user.username}
                     isVerified={activeChat.other_user.is_verified}
@@ -924,7 +937,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               </p>
               {activeChat.type==='direct'&&activeChat.other_user&&<div className="flex md:hidden items-center gap-1 shrink-0">
                 <RoleBadge role={activeChat.other_user.role} className="!bg-transparent !p-0 !gap-0"/>
-                {(activeChat.other_user.has_vozdux_plus||activeChat.other_user.role==='owner')&&<VozduxPlusBadge size={15}/>}
+                {(activeChat.other_user.has_vozdux_plus||activeChat.other_user.role==='owner')&&<VozduxPlusBadge variant={look(activeChat.other_user).badge} size={15}/>}
               </div>}
               </div>
             </div>
@@ -1017,7 +1030,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             return (
               <React.Fragment key={msg.id}>
                 {(!previous || !sameDay(previous,msg)) && <div className="flex justify-center py-3"><span className="day-label">{formatMessageDay(msg.created_at)}</span></div>}
-                <div style={messages.length > 100 ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' } : undefined} id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
+                <HistoryRow windowed={messages.length>90&&highlightedMessageId!==msg.id} id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
             {msg.album_id && previous?.album_id !== msg.album_id && <p className="text-xs text-secondary px-4 mb-1">Фото и файлы · альбом</p>}
             <MessageBubble
               showSender={activeChat.type !== "direct" && (!previous || !sameGroup(previous,msg))}
@@ -1032,16 +1045,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onDelete={deleteMessage}
               onRetry={retryMessage}
               isRead={activeChat.is_saved || Boolean(othersReadAt && new Date(msg.created_at) <= new Date(othersReadAt))}
-              onToggleReaction={toggleReaction}
+              onToggleReaction={stableReaction}
               onJumpToMessage={jumpToMessage}
-              onOpenUserProfile={onOpenUserProfile}
+              onOpenUserProfile={stableProfile}
               onOpenMedia={openMedia}
               onSwipeReply={canPost ? handleStartReply : undefined}
               onOpenContextMenu={openContextMenu}
               onOpenSecure={openSecure}
             />
             {activeChat.type==='channel'&&!msg.is_system&&(!msg.is_secure||msg.decrypted)&&<button className="text-xs text-accent flex items-center gap-1 px-4 py-2" onClick={()=>setCommentsMessage(msg.id)}><MessageCircle size={15}/>Комментарии · {msg.comments?.length||0}</button>}
-                </div>
+                </HistoryRow>
               </React.Fragment>
             );
           })

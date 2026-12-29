@@ -30,13 +30,17 @@ export const VerifiedBadge: React.FC<{ size?: number; className?: string }> = ({
 // 2. VOZDUX++ BADGE
 export const VozduxPlusInfoContext = createContext<(() => void) | null>(null);
 
-export const VozduxPlusBadge: React.FC<{ size?: number; className?: string; interactive?: boolean }> = ({
-  size = 18,
+export const VozduxPlusBadge: React.FC<{ variant?:string; size?: number; className?: string; interactive?: boolean }> = ({
+  variant='classic',size = 18,
   className = '',
   interactive = false,
 }) => {
   const openInfo = useContext(VozduxPlusInfoContext);
-  const icon = (
+  const icon = variant==='orbit'||variant==='gem'?(
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    {variant==='orbit'?<><circle cx="12" cy="12" r="9" fill="#ef750b"/><ellipse cx="12" cy="12" rx="12" ry="4" transform="rotate(-35 12 12)" fill="none" stroke="#ffbd65" strokeWidth="1.6"/></>:<path d="M2 9 7 3h10l5 6-10 13Z" fill="#8664e7" stroke="#c1adff" strokeWidth="1.6"/>}
+    <path d="M6 12h5m-2.5-2.5v5M13 10h5m-2.5-2.5v5" stroke="white" strokeWidth="2" strokeLinecap="round"/></svg>
+  ):(
       <svg
         viewBox="0 0 24 24"
         width={size}
@@ -127,7 +131,7 @@ export const HiddenBadge: React.FC<{ className?: string }> = ({ className = '' }
 };
 
 // 6. COMBINED USER BADGES ROW
-interface UserBadgesProps {
+interface UserBadgesProps { variant?:string;
   role?: UserRole;
   username?: string | null;
   isVerified?: boolean;
@@ -140,7 +144,7 @@ interface UserBadgesProps {
 }
 
 export const UserBadges: React.FC<UserBadgesProps> = ({
-  role = 'user',
+  variant,role = 'user',
   username,
   isVerified = false,
   hasVozduxPlus = false,
@@ -158,7 +162,7 @@ export const UserBadges: React.FC<UserBadgesProps> = ({
         <RoleBadge role={isGod ? 'owner' : role} username={username} showText={showRoleText} />
       )}
       {(isVerified || isGod) && <VerifiedBadge size={16} />}
-      {(hasVozduxPlus || isGod) && <VozduxPlusBadge size={16} interactive={interactive} />}
+      {(hasVozduxPlus || isGod) && <VozduxPlusBadge variant={variant} size={16} interactive={interactive} />}
       {isHidden && <HiddenBadge />}
       {customTitle && <CustomTitleBadge title={customTitle} />}
     </div>

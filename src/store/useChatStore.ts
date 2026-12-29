@@ -248,7 +248,17 @@ export const useChatStore = create<ChatState>((set, get) => {
     if (get().chatPreferences[message.chat_id]?.muted) return;
     const settings = useSettingsStore.getState();
     const sound = get().chatPreferences[message.chat_id]?.sound;
-    if (settings.soundEnabled && sound !== 'none') soundEffects.playIncoming(sound === 'soft');
+    if (settings.soundEnabled && sound !== 'none') {
+      const fallback=()=>soundEffects.playIncoming(sound==='soft')
+      if(encryptedSession)void import('@/lib/plus').then(({useExtras})=>{
+        const custom=useExtras.getState()
+        if(!custom.sound||custom.owner!==get().accountId)return fallback()
+        const clip=new Audio(custom.sound)
+        void clip.play().catch(fallback)
+        setTimeout(()=>clip.pause(),4000)
+      }).catch(fallback)
+      else fallback()
+    }
     if (!settings.desktopNotifications || (document.visibilityState === 'visible' && document.hasFocus() &&
       message.chat_id === get().activeChatId)) return;
     if ('Notification' in window && Notification.permission === 'granted') {
@@ -811,7 +821,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       const accountId = get().accountId;
       const version = sessionVersion;
       if (!belongsToSession(accountId, version)) return;
-      const ids = (get().history[chatId] || []).filter(live).map(message => message.id);
+      const ids = (get().history[chatId] || []).filter(m=>live(m)&&!m.is_secure).map(message => message.id);
       if (!ids.length) return;
       // Bound each request even after a long history has been opened.
       const pages = [];
@@ -865,7 +875,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         : result;
       if (!belongsToSession(accountId, version)) return false;
       if (error || !data?.success) {
-        if (get().activeChatId === chatId) set({ error: data?.error === 'Pin limit' ? 'Можно закрепить до 20 сообщений.' : 'Не удалось изменить закреплённое сообщение.' });
+        if (get().activeChatId === chatId) set({ error: data?.error === 'Pin limit' ? 'Достигнут лимит закрепов (20 или 50 с V++).' : 'Не удалось изменить закреплённое сообщение.' });
         return false;
       }
       chatRequest++;

@@ -1,3 +1,4 @@
+import {look,PlusStatus} from '@/lib/plus'
 import React, { useEffect, useState, useRef } from 'react';
 import { Check, CheckCheck, Clock, Trash2, ZoomIn, FileText, Reply, MoreHorizontal, Lock } from 'lucide-react';
 import { Message, Profile } from '@/types';
@@ -235,8 +236,8 @@ export const MessageBubble = React.memo(function MessageBubble({
             className="flex items-center gap-1.5 mb-1 text-[13px] font-bold text-[#FF7A00] dark:text-[#FFA033] cursor-pointer hover:underline"
             title="Открыть профиль"
           >
-            <span>{message.sender.display_name}</span>
-            <UserBadges
+            <span data-tone={look(message.sender).tone}>{message.sender.display_name}</span><PlusStatus profile={message.sender}/>
+            <UserBadges variant={look(message.sender).badge}
               role={message.sender.role}
               username={message.sender.username}
               isVerified={message.sender.is_verified}
@@ -333,7 +334,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         )}
         {message.is_poll && !isSelectMode && <PollCard messageId={message.id} encrypted={message.poll} chatId={message.chat_id} />}
         <div className="bubble-meta">
-          {message.decrypted ? <Lock size={11} aria-label="Сквозное шифрование" /> : <span title="Сообщение до включения шифрования">Без E2EE</span>}
+          {message.decrypted ? <Lock size={11} aria-label="Сквозное шифрование" /> : <span className="legacy-mark" title="Сообщение до включения шифрования" aria-label="Без сквозного шифрования">◇</span>}
           {ttl.isUrgent && !ttl.expired && (
             <span
               title={`Сообщение удалится через ${ttl.label}`}

@@ -31,7 +31,7 @@ export interface SettingsState {
   clearCache: () => void;
 }
 
-export interface ChatFolder { id: string; name: string; chatIds: string[] }
+export interface ChatFolder { rule?:string; id: string; name: string; chatIds: string[] }
 
 export const useSettingsStore = create<SettingsState>()(
   persist(

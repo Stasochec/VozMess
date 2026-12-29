@@ -40,6 +40,7 @@ export interface SecureContent {
   reply?: string;
   quote?: string;
   edit?: string;
+  effect?: string;
   options?: string[];
   vote?: {target:string;choice:number};
   comment?: string;
@@ -187,7 +188,7 @@ export async function decryptSecureFile(
     verificationKeys: sender,
     expectSigned: true,
     format: 'binary',
-    config: { maxDecompressedMessageSize: 25 * 1024 * 1024 },
+    config: { maxDecompressedMessageSize: 45 * 1024 * 1024 },
   });
   if (result.signatures.length !== 1) throw new Error('Некорректная подпись вложения.');
   await result.signatures[0].verified;

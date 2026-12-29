@@ -1,6 +1,9 @@
+import {useArt} from '@/lib/plus'
+import type {Profile} from '@/types'
 import React from 'react';
 
 interface AvatarProps {
+  profile?: Profile|null;
   src?: string | null;
   name: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
@@ -38,13 +41,15 @@ const avatarColor = (name: string) => {
 };
 
 export const Avatar: React.FC<AvatarProps> = ({
-  src,
+  src:original,profile,
   name,
   size = 'md',
   isOnline = false,
   className = '',
   showBadge = true,
 }) => {
+  const gif=useArt(profile,'avatar')
+  const src=gif||original
   const initials = (name || '?')
     .split(' ')
     .map((part) => part[0])
@@ -62,7 +67,7 @@ export const Avatar: React.FC<AvatarProps> = ({
       >
         {src && src !== broken ? (
           <img
-            src={src}
+            src={src} decoding="async" loading="lazy"
             alt={name}
             className="w-full h-full object-cover"
             onError={() => setBroken(src)}

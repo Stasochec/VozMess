@@ -1,3 +1,7 @@
+import {refreshExtras,clearExtras} from '@/lib/plus'
+import {canUseCustomEmoji} from '@/lib/customEmoji'
+import {clearDeviceCache} from '@/lib/deviceIdentity'
+import {clearSecureRuntime} from '@/lib/secureRuntime'
 import {SessionGate} from '@/components/auth/SessionGate';
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
@@ -31,6 +35,11 @@ function MessengerScreen() {
   const { fetchChats, startSession, stopSession, activeChatId, setActiveChatId, accountId } =
     useChatStore(useShallow(state => ({ fetchChats: state.fetchChats, startSession: state.startSession, stopSession: state.stopSession, activeChatId: state.activeChatId, setActiveChatId: state.setActiveChatId, accountId: state.accountId })));
   const { theme } = useThemeStore();
+  const hasPlus=useAuthStore(s=>canUseCustomEmoji(s.profile))
+  useEffect(()=>{
+    if(user&&hasPlus)void refreshExtras(user.id).catch(()=>{})
+    return clearExtras
+  },[user?.id,hasPlus])
   const wallpaper = useSettingsStore(state => state.wallpaper);
   const accent = useSettingsStore(state => state.accent);
   const density = useSettingsStore(state => state.density);
@@ -79,7 +88,7 @@ function MessengerScreen() {
     }
 
     return () => {
-      stopSession();
+      stopSession();clearDeviceCache();clearSecureRuntime();
       cleanupPresence();
     };
   }, [user?.id, recovery]);

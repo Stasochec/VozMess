@@ -43,6 +43,7 @@ export function PlusBenefits() {
         <div><h3 className="font-semibold text-sm">Значок V++</h3><p className="text-sm text-secondary mt-1">Фирменный значок подписки рядом с вашим именем.</p></div>
       </div>
     </div>
+    <p className="text-sm text-secondary px-1">В V++ также доступны GIF-аватар, баннер, номер подписчика, цвет имени, статус с таймером, значки и эффекты, обои, звуки и стили сообщений. До 45 МБ на файл, 50 закрепов и 20 автоматических папок. Настройка в разделе V++.</p>
     {!premium && <p className="text-sm text-secondary px-1">Подключить V++ может владелец Vozduxan.</p>}
   </div>;
 }

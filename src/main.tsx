@@ -7,6 +7,7 @@ import './styles/index.css';
 import './styles/access.css';
 import './styles/messenger.css';
 import './styles/mobile.css';
+import './styles/four.css';
 
 // Register PWA service worker automatically
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

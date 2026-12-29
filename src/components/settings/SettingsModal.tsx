@@ -1,3 +1,5 @@
+import {PlusStudio} from './PlusStudio'
+import {canUseCustomEmoji} from '@/lib/customEmoji'
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -220,7 +222,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     { id: 'privacy' as SettingsTab, label: 'Конфиденциальность', icon: Shield },
     { id: 'appearance' as SettingsTab, label: 'Оформление и чаты', icon: Palette },
     { id: 'storage' as SettingsTab, label: 'Память и данные', icon: HardDrive },
-    { id: 'plus' as SettingsTab, label: 'О V++', icon: VozduxPlusBadge },
+    { id: 'plus' as SettingsTab, label: canUseCustomEmoji(profile)?'Мой V++':'О V++', icon: VozduxPlusBadge },
     { id: 'build' as SettingsTab, label: 'Версия сборки', icon: Info },
   ];
 
@@ -255,7 +257,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* User Mini Card (Desktop only to save vertical space on mobile) */}
           <div className="hidden md:flex p-4 bg-field border-b border-line items-center gap-3">
-            <Avatar name={profile.display_name} src={profile.avatar_url} size="md" />
+            <Avatar profile={profile} name={profile.display_name} src={profile.avatar_url} size="md" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1">
                 <span className="font-semibold text-sm text-ink truncate">{profile.display_name}</span>
@@ -772,7 +774,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {activeTab === 'appearance' && <div className="max-w-lg mt-4"><AppearanceOptions /></div>}
-            {activeTab === 'plus' && <PlusBenefits />}
+            {activeTab === 'plus' && (canUseCustomEmoji(profile)?<PlusStudio profile={profile}/>:<PlusBenefits />)}
             {activeTab === 'build' && (
               <div className="space-y-4 max-w-lg">
                 <div className="flex items-center gap-4 p-4 rounded-2xl bg-field border border-line">

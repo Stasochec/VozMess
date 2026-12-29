@@ -1,3 +1,6 @@
+import {useAuthStore} from '@/store/useAuthStore'
+import {canUseCustomEmoji} from './customEmoji'
+import {openContent} from './secureRuntime'
 import type { PrivateKey } from 'openpgp';
 import type { Message } from '@/types';
 import { supabase } from './supabase';
@@ -36,9 +39,12 @@ export async function sendEncrypted(chat: string, user: string, draft: Draft, ow
     senderId: user,
     recipients: members.map((m) => m.user_id).sort(),
   };
+  const profile=useAuthStore.getState().profile
+  const plus=canUseCustomEmoji(profile)
+  if(plus&&!body.edit&&!body.reaction&&!body.vote&&!body.comment)content.effect=profile?.plus_style?.effect
   let path = null;
   if (file) {
-    if (file.size > MAX_ATTACHMENT_BYTES) throw Error('Файл больше 25 МБ.');
+    if (file.size > (plus?45*1048576:MAX_ATTACHMENT_BYTES)) throw Error('Файл превышает лимит вложений.');
     const { encrypted, metadata } = await encryptSecureFile(file, keys, key);
     content.attachment = metadata;
     content.mime = file.type;
@@ -86,7 +92,7 @@ export async function decode(
   user: string,
 ): Promise<Decoded> {
   const fp = trusted[row.sender_id];
-  const body = await decryptSecureContent(row, key, fp);
+  const body = await openContent(row, key, fp,user);
   if (body.gif && !validGif(body.gif)) throw Error('Некорректная GIF');
   if (!body.attachment) return { body };
   const path = buildMediaPath(row.chat_id, row.sender_id, row.id + '.pgp');
@@ -95,7 +101,7 @@ export async function decode(
   const release = registerMedia(source, async () => {
     assertAccount(user);
     const { data, error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).download(path);
-    if (error || !data || data.size > MAX_ATTACHMENT_BYTES + 1024 * 1024) throw Error('Файл недоступен');
+    if (error || !data || data.size > 46 * 1024 * 1024) throw Error('Файл недоступен');
     const blob = await decryptSecureFile(new Uint8Array(await data.arrayBuffer()), row, body, key, fp);
     assertAccount(user);
     return imageType(body.mime) ? blob.slice(0, blob.size, body.mime) : blob;
@@ -130,6 +136,7 @@ export function materialize(
     byId.set(m.id, {
       ...m,
       decrypted: true,
+      effect:canUseCustomEmoji(m.sender)?c.effect:undefined,
       is_poll: !!c.options,
       poll: c.options ? { options: c.options, counts: c.options.map(() => 0), mine: null } : undefined,
       content: c.text,

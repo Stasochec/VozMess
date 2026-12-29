@@ -3,7 +3,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import type { PrivateKey } from 'openpgp';
 import { createSecureIdentity, unlockSecureIdentity, type SecureRecipient } from './secureCrypto';
 
-import {record,localIdentity} from './deviceVault'
+import { record, localIdentity } from './deviceVault';
 export function assertAccount(user: string) {
   if (!user || useAuthStore.getState().user?.id !== user) throw Error('Войдите снова.');
 }
@@ -21,10 +21,37 @@ export async function remember(user: string, key: PrivateKey) {
     new TextEncoder().encode(key.armor()),
   );
   await record(id, { key: wrapping, iv, sealed });
+  unlocked = undefined;
+  rosters.clear();
 }
+let unlocked: { user: string; key: PrivateKey; until: number } | undefined;
+const rosters = new Map<string, { until: number; members: SecureRecipient[] }>();
+export function clearDeviceCache() {
+  unlocked = undefined;
+  rosters.clear();
+  pending.clear();
+}
+useAuthStore.subscribe((state, old) => {
+  if (state.user?.id !== old.user?.id) clearDeviceCache();
+});
+setInterval(() => {
+  if (unlocked && unlocked.until <= Date.now()) unlocked = undefined;
+}, 60000);
 const pending = new Map<string, Promise<PrivateKey>>();
 export function identity(user: string) {
-  const task = pending.get(user) ?? init(user).finally(() => pending.delete(user));
+  assertAccount(user);
+  if (unlocked?.user === user && unlocked.until > Date.now()) return Promise.resolve(unlocked.key);
+  const task =
+    pending.get(user) ??
+    init(user)
+      .then((key) => {
+        assertAccount(user);
+        if (pending.get(user) === task) unlocked = { user, key, until: Date.now() + 300000 };
+        return key;
+      })
+      .finally(() => {
+        if (pending.get(user) === task) pending.delete(user);
+      });
   pending.set(user, task);
   return task;
 }
@@ -49,10 +76,15 @@ async function init(user: string) {
     if (insert.error.code === '23505') throw Error('Ключ уже создан. Обновите страницу.');
     throw Error('Не удалось зарегистрировать ключ. Повторите попытку.');
   }
-  return localIdentity(user,data.fingerprint);
+  return localIdentity(user, data.fingerprint);
 }
-export async function roster(chat: string, user: string, key: PrivateKey) {
-  const { data, error } = await supabase.rpc('secure_chat_roster', { p_chat_id: chat });
+export async function roster(chat: string, user: string, key: PrivateKey, allowRecent = false) {
+  const cacheKey = user + ':' + chat;
+  const cached = rosters.get(cacheKey);
+  const { data, error } =
+    allowRecent && cached && cached.until > Date.now()
+      ? { data: cached.members, error: null }
+      : await supabase.rpc('secure_chat_roster', { p_chat_id: chat });
   assertAccount(user);
   if (error || !data?.length) throw Error('Не удалось проверить состав чата.');
   const members = data as SecureRecipient[];
@@ -65,7 +97,14 @@ export async function roster(chat: string, user: string, key: PrivateKey) {
       throw Error('Ключ участника изменился. Отправка остановлена.');
     trusted[m.user_id] = m.fingerprint;
   }
-  localStorage.setItem(name, JSON.stringify(trusted));
-  await record('trusted:'+user,trusted);
+  const serialized = JSON.stringify(trusted);
+  if (localStorage.getItem(name) !== serialized) {
+    localStorage.setItem(name, serialized);
+    await record('trusted:' + user, trusted);
+  }
+  if (data !== cached?.members) {
+    if (rosters.size >= 16) rosters.delete(rosters.keys().next().value!);
+    rosters.set(cacheKey, { until: Date.now() + 15000, members });
+  }
   return { members, trusted };
 }

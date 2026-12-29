@@ -1,3 +1,5 @@
+import {Banner,PlusStatus,look} from '@/lib/plus'
+import {canUseCustomEmoji} from '@/lib/customEmoji'
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -160,16 +162,17 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         <div className="relative pt-10 pb-6 px-6 bg-field border-b border-line flex flex-col items-center text-center">
           <button
             onClick={onClose}
-            className="absolute top-4 right-4 p-2 rounded-xl text-secondary hover:text-ink hover:bg-hover transition-colors"
+            className="absolute z-10 bg-surface top-4 right-4 p-2 rounded-xl text-secondary hover:text-ink hover:bg-hover transition-colors"
             title="Закрыть"
           >
             <X className="w-5 h-5" />
           </button>
 
+          <Banner profile={user}/>
           {/* Large Avatar */}
           <div className="relative mb-3">
             <Avatar
-              name={user.display_name}
+              profile={user} name={user.display_name}
               src={user.avatar_url}
               size="xl"
               isOnline={isUserOnline(user, currentProfile)}
@@ -178,10 +181,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
           {/* Name & Badges */}
           <div className="flex items-center gap-1.5 flex-wrap justify-center mb-1">
-            <h2 className="font-semibold text-lg text-ink tracking-wide">
+            <h2 data-tone={look(user).tone} className="font-semibold text-lg text-ink tracking-wide">
               {user.display_name}
             </h2>
-            <UserBadges
+            <PlusStatus profile={user}/><UserBadges variant={look(user).badge}
               role={user.role}
               username={user.username}
               isVerified={user.is_verified}
@@ -192,6 +195,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             />
           </div>
 
+          {canUseCustomEmoji(user)&&user.plus_number&&<small className="vx-number">V++ #{String(user.plus_number).padStart(4,'0')}</small>}
           {/* Online / Last Seen status */}
           <div className="text-sm mb-1">
             {isUserOnline(user, currentProfile) ? (
