@@ -24,7 +24,7 @@ import {
   Trash2,
   CheckSquare,
   Megaphone,
-  Type, Bold, Italic, Strikethrough, Code, EyeOff,
+  Type, Bold, Italic, Strikethrough, Code, EyeOff, Lock, CalendarClock,
 } from 'lucide-react';
 import { messagePreview } from '@/lib/messagePreview';
 import { useChatStore, canPostInChat } from '@/store/useChatStore';
@@ -51,9 +51,11 @@ import { CreatePoll } from './PollCard';
 import { ChannelComments } from './ChannelComments';
 import { ChartNoAxesColumn, MessageCircle } from 'lucide-react';
 import { canUseCustomEmoji, customEmojiPattern, getCustomEmoji } from '@/lib/customEmoji';
-import { EmojiGlyph } from './CustomEmoji';
+import { EmojiInput, type EmojiInputHandle } from './EmojiInput';
 
 const EmojiPicker = lazy(() => import('./EmojiPicker'));
+const SecureChat = lazy(() => import('./SecureChat'));
+const ScheduledMessages = lazy(() => import('./ScheduledMessages'));
 const typingChannelRemovals = new Map<string, Promise<unknown>>();
 
 interface ChatAreaProps {
@@ -99,6 +101,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const { isUserOnline, getLastSeen } = usePresenceStore();
 
   const [showSearch, setShowSearch] = useState(false);
+  const [showSecure, setShowSecure] = useState(false);
+  const [showScheduled, setShowScheduled] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const [editContent, setEditContent] = useState('');
@@ -123,7 +127,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // Selection Mode State (Telegram Multi-select)
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set());
-  const forwardableSelection = messages.filter(m => selectedMessageIds.has(m.id) && !m.is_system && !m.delivery_status);
+  const forwardableSelection = messages.filter(m => selectedMessageIds.has(m.id) && !m.is_system && !m.is_secure && !m.delivery_status);
   const [selectNotification, setSelectNotification] = useState<string | null>(null);
   const [groupMemberCount, setGroupMemberCount] = useState<number | null>(null);
 
@@ -142,12 +146,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [contextMenu, setContextMenu] = useState<{
     message: Message;
     position: { x: number; y: number };
+    quote?: string;
   } | null>(null);
 
   // Message Action States (Reply, Edit, Pin)
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const inputContent = editingMessage ? editContent : drafts[activeChatId || ''] || '';
   const [replyingMessage, setReplyingMessage] = useState<Message | null>(null);
+  const [replyQuote, setReplyQuote] = useState<string | undefined>();
   const [pinRecords, setPinRecords] = useState<Message[]>([]);
   const [pinIndex, setPinIndex] = useState(0);
   const [showPins, setShowPins] = useState(false);
@@ -169,7 +175,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const mountedRef = useRef(true);
   const attachmentRequest = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const richRef = useRef<EmojiInputHandle>(null);
+  const hasEmoji = Array.from(inputContent.matchAll(customEmojiPattern)).some(match => getCustomEmoji(match[0]));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editor = () => richRef.current || textareaRef.current;
   const channelRef = useRef<RealtimeChannel | null>(null);
   const lastTypingSentRef = useRef(0);
 
@@ -183,6 +192,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const mentionSuggestions = mentionMatch ? (activeChat?.type === 'direct' && activeChat.other_user ? [activeChat.other_user] : mentionMembers).filter(p => !p.is_hidden && p.id !== user?.id && p.username.toLowerCase().startsWith(mentionMatch[1].toLowerCase())).slice(0, 6) : [];
   const canPin = activeChat?.type === 'direct' || activeChat?.my_role === 'owner' || (activeChat?.my_role === 'admin' && activeChat.can_pin !== false);
 
+  const openSecure = useCallback(() => setShowSecure(true), []);
   const jumpToMessage = useCallback((id: string) => {
     const target = document.getElementById('message-' + id);
     if (!target) { if (activeChatId) openMessage(activeChatId, id); return; }
@@ -386,7 +396,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     });
     resize.observe(list);
     return () => resize.disconnect();
-  }, [activeChat?.id, showSearch, messageTarget]);
+  }, [activeChat?.id, showSearch, messageTarget, showSecure]);
 
   const loadPrevious = async () => {
     const list = messageListRef.current;
@@ -437,7 +447,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     updateInput(value);
     const caret = start + username.length + 2;
     setCursorPosition(caret);
-    requestAnimationFrame(() => { textareaRef.current?.focus(); textareaRef.current?.setSelectionRange(caret, caret); });
+    requestAnimationFrame(() => { editor()?.focus(); editor()?.setSelectionRange(caret, caret); });
   };
 
   const openMention = useCallback(async (username: string) => {
@@ -450,7 +460,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   }, [mentionMembers, activeChat?.other_user, onOpenUserProfile]);
 
   const formatSelection = (marker: string) => {
-    const input = textareaRef.current;
+    const input = editor();
     if (!input) return;
     const start = input.selectionStart, end = input.selectionEnd;
     const selected = inputContent.slice(start, end);
@@ -595,17 +605,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
 
   // Context Menu Actions
-  const handleStartReply = useCallback((msg: Message) => {
+  const handleStartReply = useCallback((msg: Message, quote?: string) => {
     setReplyingMessage(msg);
+    setReplyQuote(quote);
     setEditingMessage(null);
-    textareaRef.current?.focus();
+    editor()?.focus();
   }, []);
 
   const handleStartEdit = (msg: Message) => {
     setEditingMessage(msg);
     setReplyingMessage(null);
     setEditContent(msg.content || '');
-    textareaRef.current?.focus();
+    editor()?.focus();
   };
 
   // Selection Mode Actions
@@ -629,7 +640,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const openMedia = useCallback((url: string, type?: string | null, caption?: string | null, senderName?: string, createdAt?: string, fileName?: string | null, messageId?: string) => {
     setViewingMedia({ url, type, caption, senderName, createdAt, fileName, messageId });
   }, []);
-  const openContextMenu = useCallback((position: { x: number; y: number }, message: Message) => setContextMenu({ message, position }), []);
+  const openContextMenu = useCallback((position: { x: number; y: number }, message: Message) => {
+    const selection = window.getSelection();
+    const container = document.getElementById(`message-${message.id}`);
+    const selected = selection?.toString().trim().slice(0, 500);
+    const quote = selected && container?.contains(selection?.anchorNode || null) && container.contains(selection?.focusNode || null) && message.content?.includes(selected) ? selected : undefined;
+    setContextMenu({ message, position, quote });
+  }, []);
 
   const handleExitSelectMode = () => {
     setIsSelectMode(false);
@@ -687,7 +704,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     }
   };
 
-  const handleSend = async (e?: React.FormEvent) => {
+  const handleSend = async (e?: React.FormEvent, silent = false) => {
     e?.preventDefault();
     if ((!inputContent.trim() && !selectedFile) || !activeChat || !canPost || !user ||
       uploadingRef.current || isCompressing) return;
@@ -730,7 +747,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       }
       if (useAuthStore.getState().user?.id !== user.id) return;
       const albumId = uploaded.length > 1 ? crypto.randomUUID() : undefined;
-      const queued = uploaded.length ? uploaded.every((item, index) => sendMessage(chatId, index === 0 ? content : '', item.path, item.type, index === 0 ? replyingMessage?.id : undefined, { name: item.file.name.slice(0, 255), size: item.file.size, albumId })) : sendMessage(chatId, content, undefined, undefined, replyingMessage?.id);
+      const queued = uploaded.length ? uploaded.every((item, index) => sendMessage(chatId, index === 0 ? content : '', item.path, item.type, index === 0 ? replyingMessage?.id : undefined, { name: item.file.name.slice(0, 255), size: item.file.size, albumId }, undefined, silent, index === 0 && replyingMessage ? replyQuote : undefined)) : sendMessage(chatId, content, undefined, undefined, replyingMessage?.id, undefined, undefined, silent, replyingMessage ? replyQuote : undefined);
       if (!queued) {
         if (uploaded.length) await supabase.storage.from(CHAT_MEDIA_BUCKET).remove(uploaded.map(item => item.path));
         if (mountedRef.current) setUploadErrorMsg('Не удалось поставить сообщение в очередь.');
@@ -754,7 +771,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape' && showEmojiPicker) { setShowEmojiPicker(false); return; }
     if (sendOnEnter) {
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -793,6 +810,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     activeChat.type === 'direct' && activeChat.other_user
       ? activeChat.other_user.avatar_url
       : activeChat.avatar_url;
+
+  if (showSecure) return <Suspense fallback={<div className="flex-1 grid place-items-center text-secondary">Загрузка защищённой переписки…</div>}><SecureChat chat={activeChat} title={chatTitle} canPost={canPost} onClose={() => setShowSecure(false)} /></Suspense>;
 
   const isOwnerOrMod =
     profile?.role === 'owner' ||
@@ -918,6 +937,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </div>
           </div>
         </div>
+        <button type="button" title="Защищённая переписка" aria-label="Защищённая переписка" onClick={() => setShowSecure(true)} className="w-10 h-11 shrink-0 rounded-xl grid place-items-center text-accent hover:bg-hover"><Lock className="w-5 h-5" /></button>
         <button type="button" title="Фото, файлы и ссылки" aria-label="Фото, файлы и ссылки" onClick={() => setShowAttachments(true)} className="w-11 h-11 shrink-0 rounded-xl grid place-items-center text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/5">
           <Images className="w-5 h-5" />
         </button>
@@ -928,6 +948,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </button>
       </header>
       {showSearch && <MessageSearchModal chatId={activeChat.id} attachments={false} onClose={() => setShowSearch(false)} />}
+      {showScheduled && <Suspense fallback={null}><ScheduledMessages chatId={activeChat.id} content={inputContent} canSchedule={canPost && Boolean(inputContent.trim()) && !selectedFile && !editingMessage && !replyingMessage} canSendSilent={canPost && Boolean(inputContent.trim() || selectedFile) && !editingMessage} onClose={() => setShowScheduled(false)} onScheduled={() => { if (useChatStore.getState().drafts[activeChat.id] === inputContent) setDraft(activeChat.id, ''); }} onSilent={() => { setShowScheduled(false); void handleSend(undefined, true); }} /></Suspense>}
 
       {connection !== "online" && (
         <div className="px-3 py-1 text-center text-[13px] bg-orange-500/10 text-orange-500">
@@ -996,7 +1017,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             return (
               <React.Fragment key={msg.id}>
                 {(!previous || !sameDay(previous,msg)) && <div className="flex justify-center py-3"><span className="day-label">{formatMessageDay(msg.created_at)}</span></div>}
-                <div id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
+                <div style={messages.length > 100 ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 68px' } : undefined} id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
             {msg.album_id && previous?.album_id !== msg.album_id && <p className="text-xs text-secondary px-4 mb-1">Фото и файлы · альбом</p>}
             <MessageBubble
               showSender={activeChat.type !== "direct" && (!previous || !sameGroup(previous,msg))}
@@ -1017,8 +1038,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onOpenMedia={openMedia}
               onSwipeReply={canPost ? handleStartReply : undefined}
               onOpenContextMenu={openContextMenu}
+              onOpenSecure={openSecure}
             />
-            {activeChat.type === 'channel' && !msg.is_system && !msg.delivery_status && <button type="button" className="text-xs text-accent flex items-center gap-1 px-4 py-1" onClick={() => setCommentsMessage(msg.id)}><MessageCircle size={15} /> Комментарии</button>}
+            {activeChat.type === 'channel' && !msg.is_system && !msg.is_secure && !msg.delivery_status && <button type="button" className="text-xs text-accent flex items-center gap-1 px-4 py-1" onClick={() => setCommentsMessage(msg.id)}><MessageCircle size={15} /> Комментарии</button>}
                 </div>
               </React.Fragment>
             );
@@ -1125,7 +1147,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 Ответ {replyingMessage.sender?.display_name || 'пользователю'}:
               </span>
               <span className="text-zinc-400 truncate block text-[13px]">
-                {messagePreview(replyingMessage.content) || (replyingMessage.gif ? `GIF · ${replyingMessage.gif.title}` : 'Медиафайл')}
+                {messagePreview(replyQuote || replyingMessage.content) || (replyingMessage.gif ? `GIF · ${replyingMessage.gif.title}` : 'Медиафайл')}
               </span>
             </div>
           </div>
@@ -1170,7 +1192,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         <div className="emoji-panel pop-in absolute bottom-16 left-3 right-3 sm:left-auto sm:right-20 bg-surface rounded-2xl shadow-xl z-30 w-auto sm:w-[350px]">
           <Suspense fallback={<div className="p-4 text-sm text-secondary">Загрузка эмодзи…</div>}>
             <EmojiPicker onGifSelect={!editingMessage && !isUploading && !isCompressing ? gif => {
-              if (!sendMessage(activeChat.id, '', undefined, 'image', replyingMessage?.id, undefined, gif)) {
+              if (!sendMessage(activeChat.id, '', undefined, 'image', replyingMessage?.id, undefined, gif, undefined, replyingMessage ? replyQuote : undefined)) {
                 setUploadErrorMsg('Не удалось отправить GIF.'); return;
               }
               setShowEmojiPicker(false);
@@ -1179,14 +1201,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               atBottomRef.current = true;
               messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
             } : undefined} onSelect={emoji => {
-              const start = textareaRef.current?.selectionStart ?? cursorPosition;
-              const end = textareaRef.current?.selectionEnd ?? start;
+              const start = editor()?.selectionStart ?? cursorPosition;
+              const end = editor()?.selectionEnd ?? start;
               const text = inputContent.slice(0, start) + emoji + inputContent.slice(end);
               if (text.length > 100000) return;
               updateInput(text);
               const caret = start + emoji.length;
               setCursorPosition(caret);
-              requestAnimationFrame(() => textareaRef.current?.setSelectionRange(caret, caret));
+              requestAnimationFrame(() => { editor()?.focus(); editor()?.setSelectionRange(caret, caret); });
             }} />
           </Suspense>
         </div>
@@ -1266,7 +1288,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </footer>
       ) : (
         <footer className="composer">
-          {Array.from(inputContent.matchAll(customEmojiPattern)).some(match => getCustomEmoji(match[0])) && <div className="flex gap-1.5 items-center max-w-full overflow-x-auto rounded-lg px-2 py-1 mb-1 bg-surface" aria-label="Кастомные эмодзи в сообщении"><span className="text-[11px] text-secondary shrink-0">V++</span>{Array.from(inputContent.matchAll(customEmojiPattern)).filter(match => getCustomEmoji(match[0])).slice(0, 30).map(match => <EmojiGlyph key={match.index} token={match[0]} />)}</div>}
+
           {mentionSuggestions.length > 0 && <div className="composer-options slide-in">
             {mentionSuggestions.map(member => <button type="button" className="mention-option" key={member.id}
               onMouseDown={e => e.preventDefault()} onClick={() => selectMention(member.username)}>
@@ -1275,6 +1297,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </button>)}
           </div>}
           {showFormatting && <div className="format-toolbar slide-in">
+            <button type="button" className="tool" title="Отложенные сообщения" aria-label="Отложенные сообщения" onClick={() => setShowScheduled(true)}><CalendarClock size={19} /></button>
             {[[Bold, '**', 'Жирный'], [Italic, '__', 'Курсив'], [Strikethrough, '~~', 'Зачёркнутый'], [Code, '`', 'Код'], [EyeOff, '||', 'Спойлер']].map(([Icon, marker, label]) => {
               const Glyph = Icon as typeof Bold;
               return <button type="button" key={String(marker)} className="tool" title={String(label)} aria-label={String(label)}
@@ -1301,7 +1324,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
             {/* Text input with Paste support and Auto-resize */}
             <div className="flex-1 min-w-0 flex items-end gap-1">
-              <textarea
+              {hasEmoji ? <EmojiInput ref={richRef} value={inputContent} disabled={isUploading}
+                onPaste={handlePaste} onKeyDown={handleKeyDown} onChange={(value, cursor) => {
+                  setCursorPosition(cursor);
+                  updateInput(value);
+                  if (!Array.from(value.matchAll(customEmojiPattern)).some(match => getCustomEmoji(match[0]))) {
+                    requestAnimationFrame(() => { editor()?.focus(); editor()?.setSelectionRange(cursor, cursor); });
+                  }
+                }} /> : <textarea
                 ref={textareaRef}
                 rows={1}
                 maxLength={100000}
@@ -1320,7 +1350,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 }
                 aria-label="Сообщение"
                 className="flex-1 min-w-0 bg-transparent focus:outline-none resize-none max-h-28"
-              />
+              />}
 
               <button type="button" className="tool formatting-toggle" title="Форматирование" aria-label="Форматирование" aria-expanded={showFormatting}
                 onMouseDown={e => e.preventDefault()} onClick={() => setShowFormatting(value => !value)}><Type size={20} /></button>
@@ -1338,6 +1368,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             {/* Send or Save Edit button */}
             <button
               onClick={() => handleSend()}
+              onContextMenu={event => { event.preventDefault(); setShowScheduled(true); }}
               disabled={(!inputContent.trim() && !selectedFile) || isUploading || isCompressing}
               className="tool send"
               onPointerDown={event => {
@@ -1385,6 +1416,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             isOwnerOrMod={isOwnerOrMod}
             onClose={() => setContextMenu(null)}
             onReply={canPost ? handleStartReply : undefined}
+            selectedQuote={contextMenu.quote}
+            onQuote={canPost ? handleStartReply : undefined}
             onEdit={canPost ? handleStartEdit : undefined}
             isPinned={pinIds.includes(contextMenu.message.id)}
             onPin={canPin ? async (msg) => {

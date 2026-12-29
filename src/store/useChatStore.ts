@@ -94,7 +94,7 @@ interface ChatState {
   fetchChats: () => Promise<void>;
   fetchMessages: (chatId: string, older?: boolean) => Promise<void>;
   markChatRead: (chatId: string, messageId?: string) => Promise<boolean>;
-  sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null, attachment?: { name: string; size: number; albumId?: string }, gif?: GifMedia) => boolean;
+  sendMessage: (chatId: string, content: string, mediaUrl?: string, mediaType?: string, replyToId?: string | null, attachment?: { name: string; size: number; albumId?: string }, gif?: GifMedia, silent?: boolean, quote?: string) => boolean;
   retryMessage: (messageId: string) => Promise<void>;
   editMessage: (messageId: string, newContent: string) => Promise<boolean>;
   deleteMessage: (messageId: string) => Promise<boolean>;
@@ -240,7 +240,7 @@ export const useChatStore = create<ChatState>((set, get) => {
   }
 
   function notify(message: Message) {
-    if (message.sender_id === get().accountId || seenIncoming.has(message.id)) return;
+    if (message.sender_id === get().accountId || message.is_silent || seenIncoming.has(message.id)) return;
     seenIncoming.add(message.id);
     if (seenIncoming.size > 500) seenIncoming.delete(seenIncoming.values().next().value!);
     if (get().chatPreferences[message.chat_id]?.muted) return;
@@ -659,7 +659,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       return true;
     },
 
-    sendMessage: (chatId, content, mediaUrl, mediaType, replyToId, attachment, gif) => {
+    sendMessage: (chatId, content, mediaUrl, mediaType, replyToId, attachment, gif, silent, quote) => {
       const accountId = get().accountId;
       if (!belongsToSession(accountId) || !canPostInChat(get().chats.find(c => c.id === chatId)) || (!content.trim() && !mediaUrl && !gif)) return false;
       const reply = (get().history[chatId] || []).find(m => m.id === replyToId);
@@ -669,6 +669,8 @@ export const useChatStore = create<ChatState>((set, get) => {
         media_name: attachment?.name || null, media_size: attachment?.size ?? null,
         album_id: attachment?.albumId || null,
         gif: gif || null,
+        ...(silent ? { is_silent: true } : {}),
+        ...(quote && replyToId ? { reply_quote: quote } : {}),
         is_system: false, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + lifetime).toISOString(),
         is_read: false, sender: useAuthStore.getState().profile || undefined, reply_to_id: replyToId || null,
         reply_to: reply ? { id: reply.id, content: reply.content, media_type: reply.media_type, sender: reply.sender } : null,
@@ -703,6 +705,8 @@ export const useChatStore = create<ChatState>((set, get) => {
           ...(message.media_name ? { media_name: message.media_name, media_size: message.media_size } : {}),
           ...(message.album_id ? { album_id: message.album_id } : {}),
           ...(message.gif ? { gif: message.gif } : {}),
+          ...(message.is_silent ? { is_silent: true } : {}),
+          ...(message.reply_quote ? { reply_quote: message.reply_quote } : {}),
           expires_at: message.expires_at, ...(message.reply_to_id ? { reply_to_id: message.reply_to_id } : {}),
         };
         let { data, error } = await supabase.from('messages').insert(payload).select(select).single();
@@ -717,7 +721,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         if (!data) throw new Error('Сервер не подтвердил сообщение');
         historyRequests[message.chat_id] = (historyRequests[message.chat_id] || 0) + 1;
         confirmMessage(data as unknown as Message);
-        scheduleRefresh();
+        scheduleRefresh(get().isLoadingMessages || get().loadingOlder || Boolean(get().messageTarget));
       } catch (error) {
         if (!belongsToSession(accountId, version)) return;
         const queued = !navigator.onLine || /fetch|network|timeout|failed to fetch/i.test(errorText(error));
@@ -973,7 +977,8 @@ export const useChatStore = create<ChatState>((set, get) => {
           historyRequests[chatId] = (historyRequests[chatId] || 0) + 1;
           confirmMessage({ ...message, sender: sender?.id === message.sender_id ? sender : undefined });
           if (!existing) notify(message);
-          scheduleRefresh();
+          scheduleRefresh(get().activeChatId === chatId && (!sender || Boolean(message.reply_to_id) ||
+            get().isLoadingMessages || get().loadingOlder || Boolean(get().messageTarget)));
         });
         channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: 'chat_id=eq.' + chatId }, () => {
           if (current()) {

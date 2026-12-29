@@ -1,12 +1,18 @@
 import { useEffect, useState, useRef } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, X, Bookmark } from 'lucide-react';
 import type { GifMedia } from '@/types';
 import { gifProviderName, localGifs, searchGifCatalog, type GifResult } from '@/lib/gifSearch';
-import { gifDisplayUrl } from '@/lib/gifMedia';
+import { gifDisplayUrl, validGif } from '@/lib/gifMedia';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const suggestions = ['Смех', 'Любовь', 'Котики', 'Собаки', 'Танцы', 'Праздник'];
 
 export default function GifPicker({ onSelect }: { onSelect: (gif: GifMedia) => void }) {
+  const userId = useAuthStore(state => state.user?.id || 'guest');
+  const favoritesKey = `vozduxan_gifs_${userId}`;
+  const [favorites, setFavorites] = useState<GifResult[]>(() => {
+    try { return (JSON.parse(localStorage.getItem(favoritesKey) || '[]') as GifResult[]).filter(item => validGif(item)).slice(0, 60); } catch { return []; }
+  });
   const [query, setQuery] = useState('');
   const [remote, setRemote] = useState<GifResult[]>([]);
   const [busy, setBusy] = useState(false);
@@ -16,6 +22,12 @@ export default function GifPicker({ onSelect }: { onSelect: (gif: GifMedia) => v
   const request = useRef<AbortController | null>(null);
   const activeQuery = query.trim();
   const local = localGifs.filter(item => !activeQuery || `${item.title} ${item.keywords}`.toLocaleLowerCase().includes(activeQuery.toLocaleLowerCase()));
+  const saved = Boolean(selected && favorites.some(item => item.url === selected.url));
+  const toggleFavorite = () => {
+    if (!selected) return;
+    const updated = saved ? favorites.filter(item => item.url !== selected.url) : [selected, ...favorites].slice(0, 60);
+    try { localStorage.setItem(favoritesKey, JSON.stringify(updated)); setFavorites(updated); } catch { setError('Не удалось сохранить GIF.'); }
+  };
 
   const load = async (offset: number, signal: AbortSignal) => {
     setBusy(true); setError('');
@@ -48,11 +60,12 @@ export default function GifPicker({ onSelect }: { onSelect: (gif: GifMedia) => v
       <img src={gifDisplayUrl(selected) || ''} className="max-w-full max-h-[170px] object-contain rounded-xl" alt={selected.title} referrerPolicy="no-referrer" />
       <p className="text-xs text-center text-secondary line-clamp-2">{selected.title}</p>
       {selected.sourceUrl && <a href={selected.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-accent text-center line-clamp-2" title={selected.attribution}>{selected.attribution}</a>}
-      <div className="flex gap-3"><button className="text-sm px-3 py-2" onClick={() => setSelected(null)} type="button">Назад</button><button className="bg-orange-500 text-black rounded-xl px-4 py-2 font-semibold text-sm" type="button" onClick={() => {
+      <div className="flex gap-2 items-center"><button className="text-sm px-2 py-2" onClick={() => setSelected(null)} type="button">Назад</button><button type="button" className="p-2 rounded-lg bg-field text-accent" title={saved ? 'Удалить из избранного' : 'Сохранить GIF'} aria-pressed={saved} aria-label={saved ? 'Удалить GIF из избранного' : 'Сохранить GIF'} onClick={toggleFavorite}><Bookmark size={19} fill={saved ? 'currentColor' : 'none'} /></button><button className="bg-orange-500 text-black rounded-xl px-3 py-2 font-semibold text-sm" type="button" onClick={() => {
         const { provider, url, title, sourceUrl, attribution } = selected;
         onSelect({ provider, url, title, sourceUrl, attribution });
       }}>Отправить GIF</button></div>
     </div> : <div className="gif-results overflow-y-auto overscroll-contain px-2 pb-2">
+      {!activeQuery && favorites.length > 0 && <><h4 className="text-xs font-medium text-secondary px-1 my-1.5">Избранные GIF</h4><div className="grid grid-cols-3 gap-1.5">{favorites.map(item => <GifTile key={item.url} item={item} onSelect={setSelected} />)}</div></>}
       {local.length > 0 && <><h4 className="text-xs font-medium text-secondary px-1 my-1.5">Vozduxan</h4><div className="grid grid-cols-3 gap-1.5">{local.map(item => <GifTile key={item.id} item={item} onSelect={setSelected} />)}</div></>}
       {activeQuery.length >= 2 && <><h4 className="text-xs font-medium text-secondary px-1 my-2">{gifProviderName}</h4>
         <div className="grid grid-cols-2 gap-1.5">{remote.map(item => <GifTile key={item.id} item={item} onSelect={setSelected} />)}</div>

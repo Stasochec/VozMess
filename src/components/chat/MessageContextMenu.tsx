@@ -26,6 +26,8 @@ interface MessageContextMenuProps {
   isOwnerOrMod: boolean;
   onClose: () => void;
   onReply?: (message: Message) => void;
+  selectedQuote?: string;
+  onQuote?: (message: Message, quote: string) => void;
   onEdit?: (message: Message) => void;
   isPinned?: boolean;
   onPin?: (message: Message) => void;
@@ -44,6 +46,8 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
   isOwnerOrMod,
   onClose,
   onReply,
+  selectedQuote,
+  onQuote,
   onEdit,
   onPin,
   isPinned,
@@ -57,6 +61,8 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [expanded, setExpanded] = useState(false);
+  const [quoteMode, setQuoteMode] = useState(false);
+  const [quoteFragment, setQuoteFragment] = useState('');
   const gif = message.gif && validGif(message.gif) ? message.gif : null;
   const mediaSource = message.media_url || gif?.url;
   const reactions = ['👍', '❤️', '🔥', '😂', '😮', '😢'];
@@ -161,6 +167,8 @@ export const MessageContextMenu: React.FC<MessageContextMenuProps> = ({
             <CornerUpLeft className="w-4 h-4 text-zinc-500 dark:text-zinc-400 stroke-[2.2]" />
             <span>Ответить</span>
           </button>}
+          {onQuote && message.content && <button type="button" className="w-full px-4 py-2.5 flex items-center gap-3 text-sm font-medium hover:bg-hover" onClick={() => { if (selectedQuote) { onQuote(message, selectedQuote); onClose(); } else setQuoteMode(value => !value); }}><CornerUpLeft size={16} className="text-accent" />{selectedQuote ? 'Ответить цитатой' : 'Выделить цитату'}</button>}
+          {onQuote && quoteMode && <div className="px-3 py-2 space-y-2"><p className="text-xs text-secondary">Выделите нужный фрагмент текста</p><textarea autoFocus readOnly value={message.content || ''} rows={4} className="w-full resize-none rounded-lg bg-field border border-line p-2 text-sm select-text" onSelect={event => { const field = event.currentTarget; setQuoteFragment(field.value.slice(field.selectionStart, field.selectionEnd).trim().slice(0, 500)); }} /><button type="button" disabled={!quoteFragment} className="w-full rounded-lg p-2 text-sm bg-brand-500 text-black font-semibold disabled:opacity-50" onClick={() => { onQuote(message, quoteFragment); onClose(); }}>Ответить цитатой</button></div>}
 
           {/* Изменить (для своих сообщений) */}
           {canEdit && (

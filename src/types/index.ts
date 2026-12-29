@@ -47,6 +47,8 @@ export interface Message {
   media_size?: number | null;
   album_id?: string | null;
   is_poll?: boolean;
+  is_secure?: boolean;
+  is_silent?: boolean;
   gif?: GifMedia | null;
   forwarded_from_name?: string | null;
   is_system: boolean;
@@ -56,6 +58,7 @@ export interface Message {
   edited_at?: string | null;
   delivery_status?: 'queued' | 'sending' | 'failed';
   reply_to_id?: string | null;
+  reply_quote?: string | null;
   reactions?: { emoji: string; count: number; reacted_by_me: boolean }[];
   reply_to?: {
     id: string;

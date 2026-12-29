@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Check, CheckCheck, Clock, Trash2, ZoomIn, FileText, Reply, MoreHorizontal } from 'lucide-react';
+import { Check, CheckCheck, Clock, Trash2, ZoomIn, FileText, Reply, MoreHorizontal, Lock } from 'lucide-react';
 import { Message, Profile } from '@/types';
 import { formatMessageTime, getRemainingTTL } from '@/lib/dateUtils';
 import { resolveMediaUrl, formatFileSize } from '@/lib/storage';
@@ -41,6 +41,7 @@ interface MessageBubbleProps {
   onSwipeReply?: (message: Message) => void;
   onToggleReaction?: (messageId: string, emoji: string) => void;
   onJumpToMessage?: (id: string) => void;
+  onOpenSecure?: () => void;
 }
 
 export const MessageBubble = React.memo(function MessageBubble({
@@ -62,6 +63,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   onSwipeReply,
   ownUsername,
   onMention,
+  onOpenSecure,
 }: MessageBubbleProps) {
   const openMenu = (e: React.MouseEvent<HTMLElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -71,6 +73,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   const gesture = useMessageGesture(!isSelectMode && !message.delivery_status && !message.is_system,
     onSwipeReply ? () => onSwipeReply(message) : undefined,
     position => onOpenContextMenu?.(position, message));
+  const tapTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(tapTimer.current), []);
   const contentWithLinks = <RichMessageText text={message.content || ''} ownUsername={ownUsername}
     onMention={onMention} onSelect={isSelectMode ? () => onToggleSelect?.(message.id) : undefined} />;
   const [resolvedMediaUrl, setResolvedMediaUrl] = useState<string | null>(null);
@@ -80,7 +84,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   const [nearMedia, setNearMedia] = useState(false);
   const premium = useAuthStore(state => canUseCustomEmoji(state.profile));
   const gif = message.gif && validGif(message.gif) ? message.gif : null;
-  const mediaSource = message.media_url || gif?.url;
+  const mediaSource = message.is_secure ? undefined : message.media_url || gif?.url;
   useEffect(() => {
     if (!mediaSource) return;
     const element = mediaRef.current;
@@ -112,6 +116,10 @@ export const MessageBubble = React.memo(function MessageBubble({
       : fontSize === 'lg'
       ? 'text-[18px]'
       : 'text-[16px]';
+
+  if (message.is_secure) return <div className={`flex px-4 ${isOutgoing ? 'justify-end' : 'justify-start'}`}>
+    <button type="button" onClick={onOpenSecure} className="flex gap-2 items-center p-3 rounded-xl bg-field border border-line text-sm text-accent"><Lock size={16} />Защищённое сообщение <span className="text-xs text-secondary">{formatMessageTime(message.created_at)}</span></button>
+  </div>;
 
   // 1. SYSTEM MESSAGES / GOD ANNOUNCEMENTS
   if (message.is_system) {
@@ -204,9 +212,13 @@ export const MessageBubble = React.memo(function MessageBubble({
           }
           // A tap opens the same menu as a desktop right click.
           if (!message.delivery_status && window.matchMedia('(max-width: 767px), (pointer: coarse)').matches) {
-            openMenu(e);
+            if (tapTimer.current) { clearTimeout(tapTimer.current); tapTimer.current = undefined; onToggleReaction?.(message.id, '👍'); return; }
+            const rect = e.currentTarget.getBoundingClientRect();
+            const position = e.detail === 0 && !e.clientX && !e.clientY ? { x: rect.left, y: rect.bottom } : { x: e.clientX, y: e.clientY };
+            tapTimer.current = setTimeout(() => { tapTimer.current = undefined; onOpenContextMenu?.(position, message); }, 280);
           }
         }}
+        onDoubleClick={e => { if (!isSelectMode && !message.delivery_status && !window.matchMedia('(max-width: 767px), (pointer: coarse)').matches && !(e.target as HTMLElement).closest('button,a,input,textarea')) onToggleReaction?.(message.id, '👍'); }}
         className={`bubble ${isOutgoing ? 'outgoing' : 'incoming'} ${groupedWithNext ? 'joined' : ''} ${isSelected ? 'ring-2 ring-orange-500' : ''}`}
       >
         {/* Sender info for group chats */}
@@ -248,7 +260,7 @@ export const MessageBubble = React.memo(function MessageBubble({
               <span>{message.reply_to.sender?.display_name || 'Пользователь'}</span>
             </div>
             <p className="opacity-90 truncate">
-              {messagePreview(message.reply_to.content) || (message.reply_to.media_type ? 'Медиафайл' : '...')}
+              {messagePreview(message.reply_quote || message.reply_to.content) || (message.reply_to.media_type ? 'Медиафайл' : '...')}
             </p>
           </button>
         )}
@@ -353,7 +365,7 @@ export const MessageBubble = React.memo(function MessageBubble({
             )
           )}
           {isOutgoing && !message.delivery_status && (
-            <span className={isRead ? 'text-[#FF7A00] dark:text-orange-200' : 'opacity-60'}>
+            <span title={isRead ? 'Прочитано' : 'Доставлено на сервер'} aria-label={isRead ? 'Прочитано' : 'Доставлено на сервер'} className={isRead ? 'text-[#FF7A00] dark:text-orange-200' : 'opacity-60'}>
               {isRead ? (
                 <CheckCheck className="w-3.5 h-3.5" />
               ) : (
