@@ -10,6 +10,14 @@ import { VozduxPlusBadge } from '@/components/ui/Badges';
 
 export function PlusStudio({ profile }: { profile: Profile }) {
   const [style, set] = useState<PlusLook>(look(profile));
+  const storage = 'vx-looks:' + profile.id;
+  type Preset = { name: string; style: PlusLook };
+  const [presets, change] = useState<Preset[]>(() => JSON.parse(localStorage.getItem(storage) || '[]'));
+  const update = (items: Preset[]) => {
+    change(items);
+    localStorage.setItem(storage, JSON.stringify(items));
+  };
+  const [name, label] = useState('');
   const [hours, duration] = useState(1);
   const [busy, lock] = useState(false);
   const [note, notify] = useState('');
@@ -118,7 +126,9 @@ export function PlusStudio({ profile }: { profile: Profile }) {
               <PlusStatus profile={preview} />
               <VozduxPlusBadge variant={style.badge} />
             </div>
-            <small>{profile.plus_number?'V++ #'+String(profile.plus_number).padStart(4, '0'):'V++'}</small>
+            <small>
+              {profile.plus_number ? 'V++ #' + String(profile.plus_number).padStart(4, '0') : 'V++'}
+            </small>
           </div>
         </div>
       </section>
@@ -166,7 +176,7 @@ export function PlusStudio({ profile }: { profile: Profile }) {
             onChange={(e) => {
               const h = Number(e.target.value);
               duration(h);
-              set({ ...style, until: Date.now() + 3600000 * h });
+              set({ ...style, until: Math.max(style.starts || 0, Date.now()) + 3600000 * h });
             }}
           >
             {[1, 4, 24, 168].map((h) => (
@@ -183,11 +193,43 @@ export function PlusStudio({ profile }: { profile: Profile }) {
               key={s}
               aria-label={s || 'Убрать статус'}
               aria-pressed={s === style.status}
-              onClick={() => set({ ...style, status: s, until: Date.now() + 3600000 * hours })}
+              onClick={() =>
+                set({ ...style, status: s, until: Math.max(style.starts || 0, Date.now()) + 3600000 * hours })
+              }
             >
               {s || '×'}
             </button>
           ))}
+        </div>
+        <div className="vx-row">
+          Начало статуса
+          <input
+            aria-label="Начало статуса"
+            className="min-w-0 bg-field rounded-lg p-2"
+            type="datetime-local"
+            value={
+              style.starts
+                ? new Date(style.starts - new Date(style.starts).getTimezoneOffset() * 60000)
+                    .toISOString()
+                    .slice(0, 16)
+                : ''
+            }
+            onChange={(e) => {
+              const starts = Date.parse(e.target.value) || 0;
+              if (starts + hours * 3600000 > Date.now() + 604800000)
+                return notify('Выбери начало и длительность в пределах ближайшей недели.');
+              set({ ...style, starts, until: Math.max(starts, Date.now()) + hours * 3600000 });
+            }}
+          />
+          {style.starts ? (
+            <button
+              type="button"
+              className="text-accent"
+              onClick={() => set({ ...style, starts: 0, until: Date.now() + hours * 3600000 })}
+            >
+              Сейчас
+            </button>
+          ) : null}
         </div>
         <div className="vx-row">
           Эффект отправки
@@ -197,6 +239,51 @@ export function PlusStudio({ profile }: { profile: Profile }) {
             ['heart', '❤️'],
             ['fire', '🔥'],
           ])}
+        </div>
+        <div className="vx-panel">
+          <details>
+            <summary>Мои стили на этом устройстве</summary>
+            <div className="flex gap-2">
+              <input
+                placeholder="Название стиля"
+                className="flex-1"
+                value={name}
+                maxLength={24}
+                onChange={(e) => label(e.target.value)}
+              />
+              <button
+                type="button"
+                disabled={!name.trim() || presets.length >= 12}
+                onClick={() => {
+                  update([...presets.filter((p) => p.name !== name.trim()), { name: name.trim(), style }]);
+                  label('');
+                }}
+              >
+                Запомнить
+              </button>
+            </div>
+            {presets.map((p) => (
+              <div key={p.name} className="flex justify-between">
+                <button
+                  type="button"
+                  onClick={() =>
+                    set({
+                      ...style,
+                      tone: p.style.tone,
+                      badge: p.style.badge,
+                      banner: p.style.banner,
+                      effect: p.style.effect,
+                    })
+                  }
+                >
+                  {p.name}
+                </button>
+                <button type="button" onClick={() => update(presets.filter((v) => v !== p))}>
+                  Удалить
+                </button>
+              </div>
+            ))}
+          </details>
         </div>
         <button className="vx-save" type="button" onClick={() => void run(() => save(style))}>
           {busy ? 'Сохранение…' : 'Сохранить профиль'}

@@ -1,3 +1,4 @@
+import {CommunityTools} from './CommunityTools'
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -664,7 +665,7 @@ export const GroupProfileModal: React.FC<GroupProfileModalProps> = ({
               </div>
 
               {chat.rules && <div className="p-3.5 rounded-2xl border border-line"><h3 className="text-sm font-semibold text-accent mb-1">Правила</h3><p className="text-sm whitespace-pre-wrap break-words">{chat.rules}</p></div>}
-              {/* Telegram-style Invite link */}
+              {isAdmin&&<CommunityTools key={chat.id} id={chat.id} channel={isChannel}/>}
               <div className="p-3.5 rounded-2xl bg-field border border-line space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[13px] font-semibold uppercase tracking-wider text-secondary">

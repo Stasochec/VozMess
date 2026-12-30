@@ -16,7 +16,19 @@ import type { Message } from '@/types';
 import { decryptSecureContent } from '@/lib/secureCrypto';
 import type { SecureRecipient } from '@/lib/secureCrypto';
 
+function fetchPayloads(chunk: Message[]) {
+  return supabase
+    .from('secure_message_payloads')
+    .select('message_id,ciphertext,sender_key,recipients')
+    .in(
+      'message_id',
+      chunk.map((m) => m.id),
+    );
+}
+
 export function useEncryptedChat(user: string, chat: string | null, raw: Message[]) {
+  const refreshAfter = useRef(0);
+  const access = useRef<ReturnType<typeof roster>>();
   const [key, setKey] = useState<PrivateKey>();
   const [members, setMembers] = useState<SecureRecipient[]>([]);
   const [issue, setIssue] = useState('');
@@ -29,10 +41,14 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
   useEffect(() => {
     if (!user) return;
     let live = true;
-    const idle = setTimeout(prepareWorker, 80);
+    const idle = setTimeout(prepareWorker, chat ? 0 : 80);
     const refresh = () => retry((n) => n + 1);
     setIssue('');
-    identity(user)
+    const own = identity(user);
+    refreshAfter.current = Date.now() + 15000;
+    access.current = chat ? roster(chat, user, own, attempt === 0) : undefined;
+    void access.current?.catch(() => {}); // read() reports the error for the active chat
+    own
       .then((k) => {
         if (live) setKey(k);
       })
@@ -47,7 +63,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
       window.removeEventListener('online', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [user, attempt]);
+  }, [user, chat, attempt]);
   useEffect(
     () => () => {
       cache.current.forEach((i) => i.release?.());
@@ -60,7 +76,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
     .map((m) => m.id)
     .join(',');
   useEffect(() => {
-    if (!chat || !key) return;
+    if (!chat || !user || !access.current) return;
     let live = true;
     const map = cache.current;
     const current = new Set(ids.split(','));
@@ -69,30 +85,34 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
         item.release?.();
         map.delete(id);
       }
-    async function read(chatId: string, own: PrivateKey) {
-      const info = await roster(chatId, user, own, attempt === 0);
+    const initialAccess = access.current;
+    async function read(chatId: string) {
+      const ownTask = identity(user);
+      const infoTask =
+        Date.now() < refreshAfter.current ? initialAccess : roster(chatId, user, ownTask, true);
+      const known = JSON.parse(localStorage.getItem('vozduxan_secure_trust_' + user) || '{}');
+      const pending = raw.filter((m) => m.is_secure && m.chat_id === chatId && !map.has(m.id)).reverse();
+      const first = pending.filter((m) => !warmContent(m, user, known)).slice(0, 60);
+      const [own, info, preload] = await Promise.all([
+        ownTask,
+        infoTask,
+        first.length ? fetchPayloads(first) : null,
+      ]);
       if (!live) return;
       setMembers(info.members);
-      let restored = false;
-      for (const m of raw) {
-        if (!m.is_secure || map.has(m.id)) continue;
+      const missing: Message[] = [];
+      for (const m of pending) {
         const body = warmContent(m, user, info.trusted);
-        if (body) {
-          map.set(m.id, { body });
-          restored = true;
-        }
+        if (body) map.set(m.id, { body });
+        else missing.push(m);
       }
-      if (restored) bump((n) => n + 1);
-      const missing = raw.filter((m) => m.is_secure && m.chat_id === chatId && !map.has(m.id)).reverse();
-      for (let i = 0; i < missing.length && live; i += 60) {
-        const chunk = missing.slice(i, i + 60);
-        const { data, error } = await supabase
-          .from('secure_message_payloads')
-          .select('message_id,ciphertext,sender_key,recipients')
-          .in(
-            'message_id',
-            chunk.map((m) => m.id),
-          );
+      if (missing.length !== pending.length) bump((n) => n + 1);
+      const prefetched = new Set(first.map((m) => m.id));
+      const rest = missing.filter((m) => !prefetched.has(m.id));
+      for (let i = -60; i < rest.length && live; i += 60) {
+        if (i < 0 && !preload) continue;
+        const chunk = i < 0 ? missing.filter((m) => prefetched.has(m.id)) : rest.slice(i, i + 60);
+        const { data, error } = i < 0 ? preload! : await fetchPayloads(chunk);
         if (error) throw Error('Не удалось загрузить сообщения. Откройте «Сквозное шифрование».');
         const indexed = new Map(data?.map((p) => [p.message_id, p]));
         for (let j = 0; j < chunk.length; j += 8) {
@@ -116,12 +136,12 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
             }),
           );
           if (live && j === 0 && !map.size) continue;
-          if (live && j === 0 && i === 0) bump((n) => n + 1);
+          if (live && j === 0 && i === -60) bump((n) => n + 1);
         }
         if (live) bump((n) => n + 1);
       }
     }
-    void read(chat, key)
+    void read(chat)
       .then(() => {
         if (live) setFinished(ids);
       })
@@ -131,7 +151,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
     return () => {
       live = false;
     };
-  }, [key, chat, ids, user, attempt]);
+  }, [chat, ids, user, attempt]);
   const refreshActivity = useRef<{ ids: Set<string>; update: () => void }>();
   useEffect(() => {
     if (!chat) return;
@@ -191,6 +211,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
                 user,
                 false,
               );
+              if (body.comment && row.is_comment === false) continue;
               if ((body.comment || body.vote?.target || body.reaction?.target || body.edit) !== row.target)
                 continue;
               next.set(row.id, {
@@ -238,7 +259,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
   );
   async function send(draft: Draft) {
     if (!chat || !key) throw Error(issue || 'Подготовка шифрования. Повторите отправку.');
-    await sendEncrypted(chat, user, draft, key);
+    if ((await sendEncrypted(chat, user, draft, key)) === false) return;
     if (draft.edit || draft.reaction || draft.vote || draft.comment) {
       refreshActivity.current?.update();
       return;

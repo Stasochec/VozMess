@@ -1,3 +1,4 @@
+import {PendingBar} from './Delivery'
 import {look,burst,PlusStatus,useExtras} from '@/lib/plus'
 import {HistoryRow} from './HistoryRow'
 import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
@@ -98,7 +99,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     hasOlder,
   } = useChatStore();
   const { user, profile } = useAuthStore();
-  const { sendOnEnter, sendSoundEnabled } = useSettingsStore();
+  const { oneHand,sendOnEnter, sendSoundEnabled } = useSettingsStore();
   const { isUserOnline, getLastSeen } = usePresenceStore();
 
   const [showSearch, setShowSearch] = useState(false);
@@ -106,7 +107,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const premium=canUseCustomEmoji(profile)
   const maxMB=premium?45:25
   const secure=useEncryptedChat(user?.id||'',activeChatId,rawMessages);
-  const {messages}=secure;
+  const [topic,chooseTopic]=useState('')
+  const [topicForm,showTopics]=useState(false)
+  const [transfer,setTransfer]=useState('')
+  const controller=useRef<AbortController>()
+  const topics=React.useMemo(()=>Array.from(new Set(secure.messages.map(m=>m.topic).filter((v):v is string=>!!v))),[secure.messages])
+  const messages=React.useMemo(()=>topic?secure.messages.filter(m=>m.topic===topic):secure.messages,[secure.messages,topic]);
+  const groups=React.useMemo(()=>{
+    const list:{items:Message[];start:number}[]=[]
+    messages.forEach((m,index)=>{
+      const prev=list[list.length-1]
+      const first=prev?.items[0]
+      if(m.album_id&&first?.album_id===m.album_id&&m.sender_id===first.sender_id&&m.topic===first.topic&&prev.items.length<10&&new Date(first.created_at).toDateString()===new Date(m.created_at).toDateString())prev.items.push(m)
+      else list.push({items:[m],start:index})
+    })
+    return list
+  },[messages])
   async function toggleReaction(id:string,emoji:string){
     const active=!messages.find(m=>m.id===id)?.reactions?.some(r=>r.emoji===emoji&&r.reacted_by_me);
     if(active&&premium)burst(document.querySelector('#message-'+CSS.escape(id)+' .bubble'),emoji==='🔥'?'fire':emoji==='❤️'?'heart':'party')
@@ -211,14 +227,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const openSecure = useCallback(() => setShowSecure(true), []);
   const jumpToMessage = useCallback((id: string) => {
+    if(topic)chooseTopic('')
     const target = document.getElementById('message-' + id);
     if (!target) { if (activeChatId) openMessage(activeChatId, id); return; }
     atBottomRef.current = false;
     setHighlightedMessageId(id);
     target.scrollIntoView({ block: 'center', behavior: scrollBehavior });
-  }, [activeChatId, openMessage, scrollBehavior]);
+  }, [activeChatId, openMessage, scrollBehavior,topic]);
 
   useEffect(() => {
+    if(messageTarget&&topic){chooseTopic('');return}
     if (!messageTarget || messageTarget.chatId !== activeChatId) return;
     atBottomRef.current = false;
     if (isLoadingMessages || !messages.some(m => m.id === messageTarget.messageId)) return;
@@ -747,11 +765,28 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         return;
       }
       const files = selectedFile ? [selectedFile,...extraFiles] : [undefined];
+      const album=files.length>1?crypto.randomUUID():undefined
+      const abort=new AbortController()
+      controller.current=abort
       for (let index=0;index<files.length;index++){
-        await secure.send({text:index===0?content:'',file:files[index],silent,
+        const label=(index+1)+' / '+files.length+' · '
+        if(selectedFile)setTransfer(label+'Шифрование…')
+        abort.signal.throwIfAborted()
+        await secure.send({text:index===0?content:'',file:files[index],silent,album,topic:topic||undefined,
+          transfer:selectedFile?{signal:abort.signal,progress:n=>setTransfer(label+n+'%')}:undefined,
           reply:index===0?replyingMessage?.id:undefined,quote:index===0&&replyingMessage?replyQuote:undefined});
+        if(index===0&&files.length>1&&mountedRef.current){
+          if(useChatStore.getState().drafts[chatId]===draft)setDraft(chatId,'')
+          setReplyingMessage(null)
+        }
+        if(files[index+1]&&mountedRef.current){
+          setSelectedFile(files[index+1]!)
+          setExtraFiles(files.slice(index+2) as File[])
+          setPreviewUrl(URL.createObjectURL(files[index+1]!))
+          setCompressionInfo(null)
+        }
       }
-      if (sendSoundEnabled) soundEffects.playSent();
+      if (sendSoundEnabled&&navigator.onLine) soundEffects.playSent();
       if (useChatStore.getState().drafts[chatId] === draft) setDraft(chatId, '');
       if (mountedRef.current) {
         setReplyingMessage(null);
@@ -761,10 +796,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
       }
     } catch (error) {
-      if (mountedRef.current) setUploadErrorMsg(error instanceof Error?error.message:'Не удалось отправить сообщение.');
+      if (mountedRef.current) setUploadErrorMsg(controller.current?.signal.aborted?'Загрузка отменена':error instanceof Error?error.message:'Не удалось отправить сообщение.');
     } finally {
       uploadingRef.current = false;
-      if (mountedRef.current) setIsUploading(false);
+      controller.current=undefined
+      if (mountedRef.current){setTransfer('');setIsUploading(false)}
     }
   };
 
@@ -819,7 +855,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     ? (plural === 'one' ? 'подписчик' : plural === 'few' ? 'подписчика' : 'подписчиков')
     : (plural === 'one' ? 'участник' : plural === 'few' ? 'участника' : 'участников');
 
-  const photos = viewingMedia ? messages.filter(message => message.media_type === 'image' && (message.media_url || message.gif) && Date.parse(message.expires_at) > Date.now()) : [];
+  const selectedMedia=viewingMedia?messages.find(m=>m.id===viewingMedia.messageId):undefined
+  const album=selectedMedia?.album_id?messages.filter(m=>m.album_id===selectedMedia.album_id&&m.sender_id===selectedMedia.sender_id):undefined
+  const photos = viewingMedia ? (album??messages).filter(message => message.media_type === 'image' && (message.media_url || message.gif) && Date.parse(message.expires_at) > Date.now()) : [];
   const photoIndex = photos.findIndex(message => message.id === viewingMedia?.messageId);
   const openPhoto = async (index: number) => {
     const message = photos[index];
@@ -961,7 +999,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
       </div>}
       {showSearch && <MessageSearchModal chatId={activeChat.id} attachments={false} onClose={() => setShowSearch(false)} />}
-      {showScheduled && <Suspense fallback={null}><ScheduledMessages chatId={activeChat.id} content={inputContent} canSchedule={canPost && Boolean(inputContent.trim()) && !selectedFile && !editingMessage && !replyingMessage} canSendSilent={canPost && Boolean(inputContent.trim() || selectedFile) && !editingMessage} onClose={() => setShowScheduled(false)} onScheduled={() => { if (useChatStore.getState().drafts[activeChat.id] === inputContent) setDraft(activeChat.id, ''); }} onSilent={() => { setShowScheduled(false); void handleSend(undefined, true); }} /></Suspense>}
+      {showScheduled && <Suspense fallback={null}><ScheduledMessages topic={topic||undefined} restore={activeChat.type==='channel'&&!editingMessage?text=>setDraft(activeChat.id,text):undefined} chatId={activeChat.id} content={inputContent} canSchedule={canPost && Boolean(inputContent.trim()) && !selectedFile && !editingMessage && !replyingMessage} canSendSilent={canPost && Boolean(inputContent.trim() || selectedFile) && !editingMessage} onClose={() => setShowScheduled(false)} onScheduled={() => { if (useChatStore.getState().drafts[activeChat.id] === inputContent) setDraft(activeChat.id, ''); }} onSilent={() => { setShowScheduled(false); void handleSend(undefined, true); }} /></Suspense>}
 
       {connection !== "online" && (
         <div className="px-3 py-1 text-center text-[13px] bg-orange-500/10 text-orange-500">
@@ -1003,6 +1041,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>)}
         </section>
       </div>}
+      {activeChat.type==='group'&&<div className="vx-strip">
+<button aria-pressed={!topic} onClick={()=>chooseTopic('')}>Все</button>
+{Array.from(new Set([...topics,...(topic?[topic]:[])])).map(t=><button key={t} aria-pressed={topic===t} onClick={()=>chooseTopic(t)}>#{t}</button>)}
+{topicForm?<form className="flex gap-2" onSubmit={e=>{e.preventDefault();const v=String(new FormData(e.currentTarget).get('topic')).trim();if(v)chooseTopic(v);showTopics(false)}}><input autoFocus className="bg-field rounded-lg px-2 w-36" name="topic" placeholder="Название темы" maxLength={48}/><button>Выбрать</button><button type="button" onClick={()=>showTopics(false)}>Отмена</button></form>:<button onClick={()=>showTopics(true)}>+ Тема</button>}
+</div>}
       {/* 2. MESSAGES STREAM */}
       <div className="relative flex-1 min-h-0">
       <div ref={messageListRef} onScroll={handleMessageScroll} className="h-full overflow-y-auto p-2 sm:p-4 overscroll-contain scrollbar-gutter-stable">
@@ -1022,16 +1065,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </p>
           </div>
         ) : (
-          messages.map((msg, index) => {
-            const previous = messages[index - 1];
-            const next = messages[index + 1];
+          groups.map(({items,start}) => {
+            const msg=items[0],previous=messages[start-1]
+            const grid=items.length>1&&!isSelectMode&&items.every(m=>m.media_type==='image')
             const sameDay = (a: Message, b: Message) => new Date(a.created_at).toDateString() === new Date(b.created_at).toDateString();
             const sameGroup = (a: Message, b: Message) => !a.is_system && !b.is_system && a.sender_id === b.sender_id && sameDay(a,b) && Math.abs(Date.parse(a.created_at)-Date.parse(b.created_at)) < 300000;
             return (
               <React.Fragment key={msg.id}>
                 {(!previous || !sameDay(previous,msg)) && <div className="flex justify-center py-3"><span className="day-label">{formatMessageDay(msg.created_at)}</span></div>}
-                <HistoryRow windowed={messages.length>90&&highlightedMessageId!==msg.id} id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
-            {msg.album_id && previous?.album_id !== msg.album_id && <p className="text-xs text-secondary px-4 mb-1">Фото и файлы · альбом</p>}
+                {items.length>1&&<p className={'text-xs text-secondary px-4 mt-2 mb-1 '+(msg.sender_id===user?.id?'text-right':'')}>Альбом · {items.length}</p>}
+                <div className={grid?'photo-grid '+(msg.sender_id===user?.id?'ml-auto':'mr-auto'):'contents'}>
+                {items.map((msg,i)=>{
+                  const previous=messages[start+i-1],next=messages[start+i+1]
+                  return <HistoryRow key={msg.id} windowed={messages.length>90&&highlightedMessageId!==msg.id} id={"message-" + msg.id} className={(previous && sameGroup(previous,msg) ? "my-0.5" : "mt-2") + (highlightedMessageId === msg.id ? " bg-orange-500/15 ring-1 ring-orange-500/40 rounded-xl" : "")}>
+            {!topic&&msg.topic&&msg.topic!==previous?.topic&&<button className="text-accent text-xs p-2" onClick={()=>chooseTopic(msg.topic!)}>#{msg.topic}</button>}
             <MessageBubble
               showSender={activeChat.type !== "direct" && (!previous || !sameGroup(previous,msg))}
               groupedWithNext={Boolean(next && sameGroup(msg,next))}
@@ -1055,6 +1102,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             />
             {activeChat.type==='channel'&&!msg.is_system&&(!msg.is_secure||msg.decrypted)&&<button className="text-xs text-accent flex items-center gap-1 px-4 py-2" onClick={()=>setCommentsMessage(msg.id)}><MessageCircle size={15}/>Комментарии · {msg.comments?.length||0}</button>}
                 </HistoryRow>
+                })}
+                </div>
               </React.Fragment>
             );
           })
@@ -1092,6 +1141,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>
         </div>
       )}
+      <PendingBar user={user?.id||''} chat={activeChat.id}/>
+      {transfer&&<div className="vx-strip" role="status"><span>{transfer}</span><button onClick={()=>controller.current?.abort()}>Отменить</button></div>}
+      {oneHand&&<div className="vx-strip md:!hidden justify-around"><button onClick={onBack}>Чаты</button><button onClick={()=>setShowSearch(true)}>Поиск</button><button onClick={()=>setShowAttachments(true)}>Медиа</button><button onClick={openSecure}>Ключи</button></div>}
       {secure.issue && <button className="bg-field text-accent text-sm px-3 py-2" onClick={openSecure}>{secure.issue}</button>}
       {(uploadErrorMsg || chatError) && (
         <div className="px-4 py-2.5 bg-rose-500/15 border-t border-rose-500/30 flex items-center justify-between text-xs text-rose-300">
@@ -1142,7 +1194,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </div>
           )}
           <button
-            onClick={handleClearAttachment}
+            onClick={()=>isUploading?controller.current?.abort():handleClearAttachment()}
             className="p-1.5 rounded-full text-zinc-400 hover:text-rose-500 transition-colors ml-2"
             title="Отменить вложение"
           >
@@ -1206,7 +1258,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         <div className="emoji-panel pop-in absolute bottom-16 left-3 right-3 sm:left-auto sm:right-20 bg-surface rounded-2xl shadow-xl z-30 w-auto sm:w-[350px]">
           <Suspense fallback={<div className="p-4 text-sm text-secondary">Загрузка эмодзи…</div>}>
             <EmojiPicker onGifSelect={!editingMessage && !isUploading && !isCompressing ? async gif => {
-              try {await secure.send({text:'',gif,reply:replyingMessage?.id,quote:replyingMessage?replyQuote:undefined})}
+              try {await secure.send({text:'',gif,topic:topic||undefined,reply:replyingMessage?.id,quote:replyingMessage?replyQuote:undefined})}
               catch(error){setUploadErrorMsg(error instanceof Error?error.message:'Не удалось отправить GIF.');return}
               setShowEmojiPicker(false);
               setReplyingMessage(null);
@@ -1407,7 +1459,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           isOpen={Boolean(viewingMedia)}
           mediaUrl={viewingMedia.url}
           mediaType={viewingMedia.type}
-          caption={messagePreview(viewingMedia.caption)}
+          caption={messagePreview(viewingMedia.caption||album?.find(m=>m.content)?.content)}
           senderName={viewingMedia.senderName}
           createdAt={viewingMedia.createdAt}
           fileName={viewingMedia.fileName}
@@ -1449,8 +1501,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       </AnimatePresence>
       {forwardingMessages && <ForwardMessageModal messages={forwardingMessages} onClose={() => setForwardingMessages(null)} onSuccess={handleExitSelectMode} />}
       {showAttachments && <MessageSearchModal chatId={activeChat.id} onClose={() => setShowAttachments(false)} />}
-      {pollOpen && <CreatePoll chatId={activeChat.id} onClose={() => setPollOpen(false)} onCreated={() => void fetchMessages(activeChat.id)} />}
-      {commentsMessage && <ChannelComments onSend={text=>secure.send({text,comment:commentsMessage})} refreshChat={secure.refresh} encrypted={messages.find(m=>m.id===commentsMessage)?.comments||[]} messageId={commentsMessage} isAdmin={activeChat.my_role === 'owner' || activeChat.my_role === 'admin'} onClose={() => setCommentsMessage(null)} />}
+      {pollOpen && <CreatePoll topic={topic||undefined} chatId={activeChat.id} onClose={() => setPollOpen(false)} onCreated={() => void fetchMessages(activeChat.id)} />}
+      {commentsMessage && <ChannelComments chatId={activeChat.id} onSend={text=>secure.send({text,comment:commentsMessage})} refreshChat={secure.refresh} encrypted={messages.find(m=>m.id===commentsMessage)?.comments||[]} messageId={commentsMessage} isAdmin={activeChat.my_role === 'owner' || activeChat.my_role === 'admin'} onClose={() => setCommentsMessage(null)} />}
     </main>
   );
 };

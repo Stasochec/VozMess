@@ -1,0 +1,127 @@
+.photo-grid {
+  width: min(94%, 432px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 0 4px;
+}
+.photo-grid > div {
+  min-width: 0;
+  margin: 0;
+}
+.photo-grid > div:first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
+}
+.photo-grid > div > .group {
+  padding: 0;
+  height: 100%;
+  align-items: stretch;
+}
+.photo-grid .group > .flex-1 {
+  align-items: stretch;
+}
+.photo-grid .group .bubble {
+  width: 100%;
+  max-width: none;
+  border-radius: 12px;
+  padding: 5px;
+}
+.photo-grid .bubble > div[title='Открыть вложение'] {
+  margin-bottom: 4px;
+  border-radius: 8px;
+}
+.photo-grid .bubble > div[title='Открыть вложение'] > img {
+  width: 100%;
+  height: clamp(120px, 34vw, 216px);
+  object-fit: cover;
+}
+.photo-grid .bubble > div[title='Открыть вложение'] > button {
+  width: 100%;
+  padding: 12px 4px;
+  font-size: 12px;
+}
+.photo-grid .bubble-meta {
+  margin-right: 4px;
+}
+.pane-grip {
+  display: none;
+}
+@media (min-width: 768px) {
+  .panes .inbox {
+    width: min(var(--voz-width, clamp(344px, 29vw, 420px)), calc(100vw - 380px));
+  }
+  .pane-grip {
+    display: block;
+    flex: 0 0 10px;
+    margin: 0 -5px;
+    z-index: 10;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .pane-grip:is(:focus-visible, :active, :hover) {
+    background: linear-gradient(90deg, transparent 40%, #ff8100 40% 60%, transparent 60%);
+  }
+}
+.vx-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 14px;
+  min-height: 40px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-block-start: 1px solid var(--line);
+  font-size: 13px;
+}
+.vx-strip :is(button, span) {
+  white-space: nowrap;
+}
+.vx-strip button,
+.vx-panel button {
+  color: var(--accent, #ef7800);
+  min-height: 38px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.vx-strip button[aria-pressed='true'] {
+  background: var(--selected);
+  border-radius: 10px;
+  padding-inline: 10px;
+}
+.vx-panel {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+  min-width: 0;
+}
+.vx-panel :is(input, select) {
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--field);
+  max-width: 100%;
+  min-width: 0;
+}
+.vx-panel button:disabled {
+  opacity: 0.5;
+}
+.vx-panel summary {
+  cursor: pointer;
+  padding-block: 10px;
+  font-weight: 600;
+}
+.vx-panel details[open] summary {
+  color: var(--accent);
+}
+@media (max-width: 767px) {
+  .vx-strip button,
+  .vx-panel button {
+    min-height: 44px;
+  }
+  .format-toolbar {
+    overflow-x: auto;
+  }
+  .format-toolbar > .tool {
+    flex-shrink: 0;
+  }
+}

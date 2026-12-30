@@ -1,3 +1,5 @@
+import { useSettingsStore } from '@/store/useSettingsStore';
+import { openContent } from '@/lib/secureRuntime';
 import { identity, roster } from '@/lib/deviceIdentity';
 import { decode, materialize, type Decoded } from '@/lib/encryptedMessages';
 import type { Message } from '@/types';
@@ -34,8 +36,10 @@ const filters: { id: SearchKind; label: string }[] = [
 ];
 
 function Thumbnail({ item }: { item: SearchResult }) {
+  const saver = useSettingsStore((s) => s.saveData);
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
+    if (saver) return;
     let cancelled = false;
     const refresh = () => {
       void resolveMediaUrl(item.media_url, item.expires_at)
@@ -52,7 +56,7 @@ function Thumbnail({ item }: { item: SearchResult }) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [item.media_url, item.expires_at]);
+  }, [item.media_url, item.expires_at, saver]);
   return url ? (
     <img
       src={url}
@@ -90,17 +94,22 @@ export function MessageSearchModal({
   const [hasMore, setHasMore] = useState(false);
   const [now, setNow] = useState(Date.now);
   const request = useRef(0);
+  const [day, calendar] = useState('');
+  const [author, by] = useState('');
+  type Indexed = Message & { haystack: string };
+  const index = useRef(new Map<number, { items: Indexed[]; more: boolean }>());
   const cached = useRef(new Map<string, Decoded>());
   useEffect(
     () => () => {
       cached.current.forEach((item) => item.release?.());
       cached.current.clear();
+      index.current.clear();
     },
-    [],
+    [userId, chatId],
   );
   const offset = useRef(0);
   const query = input.trim();
-  const canSearch = query.length >= 2 || (!query.length && kind !== 'all');
+  const canSearch = query.length >= 2 || Boolean(day || author.trim() || kind !== 'all');
 
   const fetchPage = async (cursor?: SearchResult) => {
     const id = ++request.current;
@@ -114,42 +123,99 @@ export function MessageSearchModal({
       const page: SearchResult[] = [];
       let more = true;
       while (more && page.length < PAGE_SIZE && id === request.current) {
-        let builder = supabase
-          .from('messages')
-          .select(
-            '*,sender:profiles!messages_sender_id_fkey(display_name),secure_message_payloads(ciphertext,sender_key,recipients)',
-          )
-          .gt('expires_at', new Date().toISOString());
-        if (chatId) builder = builder.eq('chat_id', chatId);
-        const { data, error } = await builder
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: false })
-          .range(offset.current, offset.current + PAGE_SIZE - 1);
-        if (id !== request.current) return;
-        if (error) throw error;
-        more = data.length === PAGE_SIZE;
-        offset.current += data.length;
-        for (const row of data) {
+        const start = offset.current;
+        let batch = index.current.get(start);
+        if (!batch) {
+          let builder = supabase
+            .from('messages')
+            .select(
+              '*,sender:profiles!messages_sender_id_fkey(display_name),secure_message_payloads(ciphertext,sender_key,recipients)',
+            )
+            .gt('expires_at', new Date().toISOString());
+          if (chatId) builder = builder.eq('chat_id', chatId);
+          const { data, error } = await builder
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+            .range(offset.current, offset.current + PAGE_SIZE - 1);
           if (id !== request.current) return;
-          if (!row.is_secure || cached.current.has(row.id)) continue;
-          const payload = Array.isArray(row.secure_message_payloads)
-            ? row.secure_message_payloads[0]
-            : row.secure_message_payloads;
-          if (!payload) continue;
-          if (!trust.has(row.chat_id))
-            trust.set(row.chat_id, (await roster(row.chat_id, userId, own)).trusted);
-          try {
-            const item = await decode({ ...row, ...payload }, own, trust.get(row.chat_id)!, userId);
-            if (id !== request.current) {
-              item.release?.();
-              return;
+          if (error) throw error;
+          const full = data.length === PAGE_SIZE;
+          for (const row of data) {
+            // The index needs decoded fields only. Do not retain encrypted payloads per result.
+            if (id !== request.current) return;
+            const payload = Array.isArray(row.secure_message_payloads)
+              ? row.secure_message_payloads[0]
+              : row.secure_message_payloads;
+            Reflect.deleteProperty(row, 'secure_message_payloads');
+            if (!row.is_secure || !payload || cached.current.has(row.id)) continue;
+            if (!trust.has(row.chat_id))
+              trust.set(row.chat_id, (await roster(row.chat_id, userId, own)).trusted);
+            try {
+              const item = await decode({ ...row, ...payload }, own, trust.get(row.chat_id)!, userId);
+              if (id !== request.current) {
+                item.release?.();
+                return;
+              }
+              cached.current.set(row.id, item);
+            } catch {
+              continue;
             }
-            cached.current.set(row.id, item);
-          } catch {
-            continue;
           }
+          const edits = [];
+          const targets = data.filter((m) => m.is_secure).map((m) => m.id);
+          if (targets.length) {
+            const chatsById = new Map(data.map((m) => [m.id, m.chat_id]));
+            for (let skip = 0; id === request.current; skip += 100) {
+              const res = await supabase
+                .from('encrypted_activity')
+                .select('*')
+                .in('target', targets)
+                .order('created_at')
+                .order('id')
+                .range(skip, skip + 99);
+              if (res.error) throw res.error;
+              if (id !== request.current) return;
+              for (const row of res.data) {
+                const chat = chatsById.get(row.target);
+                if (!chat || id !== request.current) continue;
+                if (!trust.has(chat)) trust.set(chat, (await roster(chat, userId, own, true)).trusted);
+                const body = await openContent(
+                  { ...row, chat_id: chat, media_url: null },
+                  own,
+                  trust.get(chat)![row.sender_id],
+                  userId,
+                  false,
+                ).catch(() => null);
+                if (body?.edit === row.target) edits.push({ ...row, body, name: '' });
+              }
+              if (res.data.length < 100) break;
+            }
+          }
+          if (id !== request.current) return;
+          batch = {
+            more: full,
+            items: materialize(data.reverse() as Message[], cached.current, userId, edits)
+              .reverse()
+              .map((m) => ({
+                ...m,
+                haystack: [m.content, m.media_name, m.gif?.title, m.topic, m.reply_quote]
+                  .join(' ')
+                  .toLocaleLowerCase(),
+              })),
+          };
+          index.current.set(start, batch);
         }
-        for (const m of materialize(data.reverse() as Message[], cached.current, userId).reverse()) {
+        more = batch.more;
+        offset.current += PAGE_SIZE;
+        for (const m of batch.items) {
+          const d = new Date(m.created_at);
+          if (day && new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) !== day)
+            continue;
+          if (
+            author.trim() &&
+            !m.sender?.display_name?.toLocaleLowerCase().includes(author.trim().toLocaleLowerCase())
+          )
+            continue;
           if (m.is_secure && !m.decrypted) continue;
           if (
             (kind === 'images' && m.media_type !== 'image') ||
@@ -157,12 +223,7 @@ export function MessageSearchModal({
             (kind === 'links' && !/https?:\/\//i.test(m.content || ''))
           )
             continue;
-          if (
-            ![m.content, m.media_name, m.gif?.title].some((t) =>
-              t?.toLowerCase().includes(query.toLowerCase()),
-            )
-          )
-            continue;
+          if (!m.haystack.includes(query.toLocaleLowerCase())) continue;
           page.push({
             ...m,
             sender_name: m.sender?.display_name ?? null,
@@ -197,7 +258,7 @@ export function MessageSearchModal({
       request.current++;
       clearTimeout(timer);
     };
-  }, [query, kind, chatId, userId]);
+  }, [query, kind, chatId, userId, author, day]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
@@ -267,6 +328,23 @@ export function MessageSearchModal({
               </button>
             )}
           </label>
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <input
+              className="min-w-0 bg-field rounded-xl p-2"
+              aria-label="Автор"
+              placeholder="Автор"
+              value={author}
+              onChange={(e) => by(e.target.value)}
+              maxLength={64}
+            />
+            <input
+              className="min-w-0 bg-field rounded-xl p-2"
+              aria-label="Дата сообщения"
+              type="date"
+              value={day}
+              onChange={(e) => calendar(e.target.value)}
+            />
+          </div>
           <div className="flex gap-1.5 overflow-x-auto">
             {filters.map((filter) => (
               <button

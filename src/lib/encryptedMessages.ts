@@ -1,8 +1,9 @@
-import {useAuthStore} from '@/store/useAuthStore'
-import {canUseCustomEmoji} from './customEmoji'
-import {openContent} from './secureRuntime'
+import { useAuthStore } from '@/store/useAuthStore';
+import { canUseCustomEmoji } from './customEmoji';
+import { openContent } from './secureRuntime';
 import type { PrivateKey } from 'openpgp';
 import type { Message } from '@/types';
+import { dispatch, uploadCipher } from './dispatch';
 import { supabase } from './supabase';
 import { assertAccount, roster, identity } from './deviceIdentity';
 import { CHAT_MEDIA_BUCKET, buildMediaPath, MAX_ATTACHMENT_BYTES, registerMedia } from './storage';
@@ -19,8 +20,25 @@ import {
 
 export type Draft = Pick<
   SecureContent,
-  'text' | 'reply' | 'quote' | 'edit' | 'gif' | 'reaction' | 'forwarded' | 'vote' | 'comment' | 'options'
-> & { file?: File; silent?: boolean; deliver?: string; id?: string };
+  | 'album'
+  | 'topic'
+  | 'text'
+  | 'reply'
+  | 'quote'
+  | 'edit'
+  | 'gif'
+  | 'reaction'
+  | 'forwarded'
+  | 'vote'
+  | 'comment'
+  | 'options'
+> & {
+  transfer?: { signal: AbortSignal; progress: (percent: number) => void };
+  file?: File;
+  silent?: boolean;
+  deliver?: string;
+  id?: string;
+};
 export async function sendEncrypted(chat: string, user: string, draft: Draft, own?: PrivateKey) {
   const key = own ?? (await identity(user));
   const { members, trusted } = await roster(chat, user, key);
@@ -30,7 +48,7 @@ export async function sendEncrypted(chat: string, user: string, draft: Draft, ow
       'Нужно открыть Vozduxan 3.6 ещё участникам — ' + waiting.map((m) => m.display_name).join(', '),
     );
   const keys = await verifiedRecipientKeys(members, user, key, trusted);
-  const { file, silent, deliver, id = crypto.randomUUID(), ...body } = draft;
+  const { transfer, file, silent, deliver, id = crypto.randomUUID(), ...body } = draft;
   const content: SecureContent = {
     ...body,
     version: 1,
@@ -39,27 +57,32 @@ export async function sendEncrypted(chat: string, user: string, draft: Draft, ow
     senderId: user,
     recipients: members.map((m) => m.user_id).sort(),
   };
-  const profile=useAuthStore.getState().profile
-  const plus=canUseCustomEmoji(profile)
-  if(plus&&!body.edit&&!body.reaction&&!body.vote&&!body.comment)content.effect=profile?.plus_style?.effect
+  const profile = useAuthStore.getState().profile;
+  const plus = canUseCustomEmoji(profile);
+  if (plus && !body.edit && !body.reaction && !body.vote && !body.comment)
+    content.effect = profile?.plus_style?.effect;
   let path = null;
   if (file) {
-    if (file.size > (plus?45*1048576:MAX_ATTACHMENT_BYTES)) throw Error('Файл превышает лимит вложений.');
+    if (file.size > (plus ? 45 * 1048576 : MAX_ATTACHMENT_BYTES))
+      throw Error('Файл превышает лимит вложений.');
     const { encrypted, metadata } = await encryptSecureFile(file, keys, key);
     content.attachment = metadata;
     content.mime = file.type;
     path = buildMediaPath(chat, user, id + '.pgp');
     assertAccount(user);
-    const { error } = await supabase.storage
-      .from(CHAT_MEDIA_BUCKET)
-      .upload(path, encrypted, { contentType: 'application/octet-stream', upsert: false });
-    if (error) throw Error('Не удалось загрузить зашифрованный файл.');
+    if (transfer) await uploadCipher(user, path, new Blob([encrypted]), transfer.signal, transfer.progress);
+    else {
+      const { error } = await supabase.storage
+        .from(CHAT_MEDIA_BUCKET)
+        .upload(path, encrypted, { contentType: 'application/octet-stream', upsert: false });
+      if (error) throw Error('Не удалось загрузить зашифрованный файл.');
+    }
   }
   const ciphertext = await encryptSecureContent(content, keys, key);
   assertAccount(user);
   const target = content.comment || content.vote?.target || content.reaction?.target || content.edit;
   if (target) {
-    const result = await supabase.rpc('add_encrypted_activity', {
+    const result = await supabase.rpc(content.comment ? 'add_channel_comment' : 'add_encrypted_activity', {
       p_chat_id: chat,
       p_target: target,
       p_id: id,
@@ -70,7 +93,8 @@ export async function sendEncrypted(chat: string, user: string, draft: Draft, ow
     if (result.error || result.data !== id) throw Error('Не удалось обновить сообщение.');
     return;
   }
-  const { error, data } = await supabase.rpc('send_encrypted_message', {
+  transfer?.signal.throwIfAborted();
+  return dispatch(user, {
     p_chat_id: chat,
     p_message_id: id,
     p_ciphertext: ciphertext,
@@ -80,7 +104,6 @@ export async function sendEncrypted(chat: string, user: string, draft: Draft, ow
     p_silent: Boolean(silent || body.reaction || body.edit),
     p_deliver_at: deliver ?? null,
   });
-  if (error || data !== id) throw Error('Сервер не подтвердил отправку. Проверьте чат и соединение.');
 }
 
 export type Decoded = { body: SecureContent; source?: string; release?: () => void };
@@ -92,7 +115,7 @@ export async function decode(
   user: string,
 ): Promise<Decoded> {
   const fp = trusted[row.sender_id];
-  const body = await openContent(row, key, fp,user);
+  const body = await openContent(row, key, fp, user);
   if (body.gif && !validGif(body.gif)) throw Error('Некорректная GIF');
   if (!body.attachment) return { body };
   const path = buildMediaPath(row.chat_id, row.sender_id, row.id + '.pgp');
@@ -136,9 +159,11 @@ export function materialize(
     byId.set(m.id, {
       ...m,
       decrypted: true,
-      effect:canUseCustomEmoji(m.sender)?c.effect:undefined,
+      effect: canUseCustomEmoji(m.sender) ? c.effect : undefined,
       is_poll: !!c.options,
       poll: c.options ? { options: c.options, counts: c.options.map(() => 0), mine: null } : undefined,
+      topic: c.topic,
+      album_id: c.album ?? m.album_id,
       content: c.text,
       media_url: item.source,
       media_type: c.gif || imageType(c.mime) ? 'image' : item.source ? 'file' : null,

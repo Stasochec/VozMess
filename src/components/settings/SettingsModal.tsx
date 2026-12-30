@@ -61,7 +61,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     desktopNotifications,
     notificationPreview,
     fontSize,
-    sendOnEnter,
+    oneHand,saveData,sendOnEnter,
     setSoundEnabled,
     setSendSoundEnabled,
     setDesktopNotifications,
@@ -746,7 +746,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Send on Enter toggle */}
+                  <label className="flex gap-4 items-center justify-between text-sm py-2"><span>Экономия трафика<small className="block text-secondary">Загружать фото, файлы и GIF по нажатию</small></span><input className="accent-orange-500 size-5" type="checkbox" checked={saveData} onChange={e=>useSettingsStore.setState({saveData:e.target.checked})}/></label>
+<label className="flex gap-4 items-center justify-between text-sm py-2"><span>Управление одной рукой<small className="block text-secondary">Действия чата внизу экрана телефона</small></span><input className="accent-orange-500 size-5" type="checkbox" checked={oneHand} onChange={e=>useSettingsStore.setState({oneHand:e.target.checked})}/></label>
                   <div className="flex items-center justify-between pt-3 border-t border-line">
                     <div>
                       <span className="font-semibold text-sm text-ink block">Отправка сообщений</span>

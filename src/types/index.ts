@@ -2,7 +2,7 @@ export type UserRole = 'owner' | 'moderator' | 'user';
 export type ChatType = 'direct' | 'group' | 'channel';
 
 export interface PlusLook {
- tone:string;badge:string;banner:string;status:string;until:number;avatar:string;effect:string;revision?:number
+ tone:string;badge:string;banner:string;status:string;starts?:number;until:number;avatar:string;effect:string;revision?:number
 }
 export interface Profile {
   plus_number?:number;
@@ -50,6 +50,7 @@ export interface Message {
   media_type?: string | null;
   media_name?: string | null;
   media_size?: number | null;
+  topic?: string;
   album_id?: string | null;
   is_poll?: boolean;
   is_secure?: boolean;

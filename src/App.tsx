@@ -1,3 +1,5 @@
+import './styles/five.css'
+import {PaneDivider,useDelivery} from './components/chat/Delivery'
 import {refreshExtras,clearExtras} from '@/lib/plus'
 import {canUseCustomEmoji} from '@/lib/customEmoji'
 import {clearDeviceCache} from '@/lib/deviceIdentity'
@@ -75,6 +77,7 @@ function MessengerScreen() {
     }
   }, [theme]);
 
+  useDelivery(accountId===user?.id&&recovery==='none'?user?.id:undefined)
   // Initialize auth session on mount
   useEffect(() => {
     initAuth();
@@ -145,6 +148,10 @@ function MessengerScreen() {
         : await supabase.rpc("join_group_by_link", { p_chat_id: token });
       if (cancelled || useAuthStore.getState().user?.id !== currentUserId) return;
       window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/");
+      if(!error&&(data==='00000000-0000-0000-0000-000000000000'||(data===null&&kind==='group'))){
+        setInviteError('Заявка отправлена. После одобрения чат появится в списке.')
+        return
+      }
       if (error || !data) {
         setInviteError('Ссылка недействительна или была заменена администратором.');
         return;
@@ -214,6 +221,7 @@ function MessengerScreen() {
           />
         </div>
 
+        <PaneDivider/>
         {/* Right Active Chat Pane */}
         <div className="chat-pane">
           <ChatArea

@@ -1,3 +1,4 @@
+import {DeviceCheck} from '../auth/DeviceCheck'
 import { TwoFactor } from './TwoFactor';
 function deviceName(ua: string) {
   const platform = /iPhone/.test(ua)
@@ -88,6 +89,7 @@ export function PrivacyTools({ accountId }: { accountId: string }) {
       </div>
       <div className="p-4 rounded-2xl bg-field border border-line space-y-3">
         <h3 className="font-semibold text-sm">Устройства и сеансы</h3>
+<DeviceCheck/>
         <div className="max-h-64 overflow-y-auto divide-y divide-line">
           {sessions.map((session) => (
             <div key={session.id} className="flex items-center justify-between gap-2 py-3">

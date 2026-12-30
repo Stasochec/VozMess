@@ -1,3 +1,4 @@
+import { Ticket } from './DeviceCheck';
 import { useMobileViewport } from '@/lib/useMobileViewport';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -54,7 +55,7 @@ function Check({
   recovery: boolean;
   children: ReactNode;
 }) {
-  const [mode, setMode] = useState<'loading' | 'ok' | 'mfa' | 'error'>('loading');
+  const [mode, setMode] = useState<'loading' | 'ok' | 'mfa' | 'qr' | 'error'>('loading');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,8 +82,23 @@ function Check({
           ready = false;
           return;
         }
+        if (error?.message === 'voz_qr_required' || data === 'qr') {
+          setMode('qr');
+          ready = false;
+          return;
+        }
         if (error || data !== 'ok') throw Error();
         if (!ready && !recovery) {
+          // The profile query during sign-in is blocked until MFA and device approval succeed.
+          if (!useAuthStore.getState().profile) {
+            const { data: profile } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', user)
+              .maybeSingle();
+            if (!live || useAuthStore.getState().user?.id !== user) return;
+            if (profile) useAuthStore.setState({ profile });
+          }
           const warning = await prepareDevice(user, id);
           if (!live) return;
           setNotice(warning);
@@ -109,6 +125,7 @@ function Check({
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [attempt, submitting, recovery, user, id]);
+  if (mode === 'qr') return <Ticket done={() => retry((v) => v + 1)} />;
   if (mode === 'loading') return <Loading />;
   if (mode === 'ok')
     return (

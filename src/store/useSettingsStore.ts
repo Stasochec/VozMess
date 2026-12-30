@@ -10,6 +10,8 @@ export interface SettingsState {
 
   // Appearance & Chat
   fontSize: 'sm' | 'md' | 'lg';
+  saveData:boolean;
+  oneHand:boolean;
   sendOnEnter: boolean;
   wallpaper: 'default' | 'plain' | 'warm' | 'dots';
   accent: 'orange' | 'amber' | 'coral';
@@ -42,6 +44,7 @@ export const useSettingsStore = create<SettingsState>()(
       notificationPreview: true,
 
       fontSize: 'md',
+      saveData:false,oneHand:false,
       sendOnEnter: true,
       wallpaper: 'default',
       accent: 'orange',

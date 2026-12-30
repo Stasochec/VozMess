@@ -11,6 +11,7 @@ interface Comment {
 }
 
 export function ChannelComments({
+  chatId,
   messageId,
   onClose,
   isAdmin,
@@ -21,6 +22,7 @@ export function ChannelComments({
   encrypted: Comment[];
   onSend: (text: string) => Promise<void>;
   refreshChat: () => void;
+  chatId: string;
   messageId: string;
   onClose: () => void;
   isAdmin: boolean;
@@ -30,7 +32,11 @@ export function ChannelComments({
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [open, allow] = useState(true);
   const refresh = async () => {
+    void supabase.rpc('comments_enabled', { p_chat: chatId }).then((r) => {
+      if (!r.error) allow(r.data !== false);
+    });
     const { data, error } = await supabase
       .from('channel_comments')
       .select('id,user_id,content,created_at,author:profiles!channel_comments_user_id_fkey(display_name)')
@@ -103,34 +109,38 @@ export function ChannelComments({
             {error}
           </p>
         )}
-        <form
-          className="flex gap-2 p-3 border-t border-line"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!draft.trim() || !accountId || busy) return;
-            setBusy(true);
-            setError('');
-            try {
-              await onSend(draft.trim());
-              setDraft('');
-            } catch {
-              setError('Не удалось отправить зашифрованный комментарий.');
-            }
-            setBusy(false);
-          }}
-        >
-          <input
-            className="bg-field rounded-lg p-2 flex-1 min-w-0"
-            placeholder="Комментарий…"
-            aria-label="Комментарий"
-            maxLength={4000}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <button className="text-accent font-medium" disabled={busy || !draft.trim()}>
-            Отправить
-          </button>
-        </form>
+        {!open ? (
+          <p className="text-secondary p-4">Комментарии закрыты</p>
+        ) : (
+          <form
+            className="flex gap-2 p-3 border-t border-line"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!draft.trim() || !accountId || busy) return;
+              setBusy(true);
+              setError('');
+              try {
+                await onSend(draft.trim());
+                setDraft('');
+              } catch {
+                setError('Не удалось отправить зашифрованный комментарий.');
+              }
+              setBusy(false);
+            }}
+          >
+            <input
+              className="bg-field rounded-lg p-2 flex-1 min-w-0"
+              placeholder="Комментарий…"
+              aria-label="Комментарий"
+              maxLength={4000}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button className="text-accent font-medium" disabled={busy || !draft.trim()}>
+              Отправить
+            </button>
+          </form>
+        )}
       </section>
     </div>
   );

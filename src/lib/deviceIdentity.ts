@@ -78,23 +78,37 @@ async function init(user: string) {
   }
   return localIdentity(user, data.fingerprint);
 }
-export async function roster(chat: string, user: string, key: PrivateKey, allowRecent = false) {
+export async function roster(
+  chat: string,
+  user: string,
+  key: PrivateKey | Promise<PrivateKey>,
+  allowRecent = false,
+) {
   const cacheKey = user + ':' + chat;
   const cached = rosters.get(cacheKey);
-  const { data, error } =
-    allowRecent && cached && cached.until > Date.now()
+  let { data, error } =
+    cached && ((allowRecent && cached.until > Date.now()) || !navigator.onLine)
       ? { data: cached.members, error: null }
       : await supabase.rpc('secure_chat_roster', { p_chat_id: chat });
+  const own = await key;
   assertAccount(user);
+  // The first roster request can race creation of this device's public key.
+  if (!error && !data?.some((m: SecureRecipient) => m.user_id === user && m.fingerprint)) {
+    ({ data, error } = await supabase.rpc('secure_chat_roster', { p_chat_id: chat }));
+    assertAccount(user);
+  }
   if (error || !data?.length) throw Error('Не удалось проверить состав чата.');
   const members = data as SecureRecipient[];
   const name = 'vozduxan_secure_trust_' + user;
   const trusted: Record<string, string> = JSON.parse(localStorage.getItem(name) || '{}');
-  trusted[user] = key.getFingerprint();
+  trusted[user] = own.getFingerprint();
+  assertAccount(user);
   for (const m of members) {
     if (!m.fingerprint) continue;
     if (trusted[m.user_id] && trusted[m.user_id] !== m.fingerprint)
-      throw Error('Ключ участника изменился. Отправка остановлена.');
+      throw Error(
+        'Изменился ключ участника «' + m.display_name + '». Отправка остановлена. Сверьте отпечатки ключей.',
+      );
     trusted[m.user_id] = m.fingerprint;
   }
   const serialized = JSON.stringify(trusted);

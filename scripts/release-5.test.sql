@@ -1,0 +1,50 @@
+-- Run in a disposable Supabase test environment after release_5_0.sql. No persistent test data.
+BEGIN;
+DO $$ BEGIN
+ IF public.voz_session_state()<>'expired' OR has_function_privilege('anon','public.device_check(text,uuid)','execute') OR has_table_privilege('authenticated','vozdux_private.device_checks','select') THEN RAISE EXCEPTION 'Bad grants'; END IF;
+ BEGIN PERFORM public.community_tools(gen_random_uuid(),'approve',gen_random_uuid()); RAISE EXCEPTION 'Admin check failed'; EXCEPTION WHEN raise_exception THEN IF sqlerrm<>'Forbidden' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.device_check('enable'); RAISE EXCEPTION 'Auth check failed'; EXCEPTION WHEN raise_exception THEN IF sqlerrm<>'Forbidden' THEN RAISE; END IF; END;
+END; $$;
+DO $test$
+DECLARE a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); x uuid:=gen_random_uuid(); y uuid:=gen_random_uuid(); z uuid:=gen_random_uuid(); g uuid:=gen_random_uuid(); code uuid; result jsonb;
+BEGIN
+ INSERT INTO public.registration_invites(code) VALUES(a),(b);
+ INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES(a,'qa'||left(a::text,8)||'@example.invalid',jsonb_build_object('invite_code',a)),(b,'qa'||left(b::text,8)||'@example.invalid',jsonb_build_object('invite_code',b));
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at) VALUES(x,a,now(),now()),(z,b,now(),now());
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'session_id',x,'role','authenticated')::text,true);
+ IF public.voz_session_state()<>'ok' THEN RAISE EXCEPTION 'initial state'; END IF;
+ INSERT INTO public.chats(id,type,title,created_by) VALUES(g,'group','QA',a);
+ INSERT INTO public.chat_members(chat_id,user_id,role) VALUES(g,a,'owner') ON CONFLICT DO NOTHING;
+ PERFORM public.community_tools(g,'manual');
+ PERFORM public.device_check('enable');
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at) VALUES(y,a,now(),now());
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'session_id',y,'role','authenticated')::text,true);
+ IF public.voz_session_state()<>'qr' THEN RAISE EXCEPTION 'not gated'; END IF;
+ code:=(public.device_check('ticket')->>'code')::uuid;
+ UPDATE vozdux_private.device_checks SET deadline=now()-interval '1 second' WHERE sid=y;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'session_id',x,'role','authenticated')::text,true);
+ BEGIN PERFORM public.device_check('approve',code);RAISE EXCEPTION 'expired accepted';EXCEPTION WHEN raise_exception THEN IF sqlerrm<>'Invalid code' THEN RAISE; END IF;END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'session_id',y,'role','authenticated')::text,true);
+ code:=(public.device_check('ticket')->>'code')::uuid;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',b,'session_id',z,'role','authenticated')::text,true);
+ BEGIN PERFORM public.device_check('approve',code);RAISE EXCEPTION 'cross account';EXCEPTION WHEN raise_exception THEN IF sqlerrm<>'Invalid code' THEN RAISE; END IF;END;
+ IF public.join_group_by_link(g) IS NOT NULL OR public.is_chat_member(g,b) THEN RAISE EXCEPTION 'premature access'; END IF;
+ BEGIN PERFORM public.community_tools(g,'approve',b);RAISE EXCEPTION 'self approval';EXCEPTION WHEN raise_exception THEN IF sqlerrm<>'Forbidden' THEN RAISE; END IF;END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'session_id',x,'role','authenticated')::text,true);
+ result:=public.community_tools(g,'approve',b);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',b,'session_id',z,'role','authenticated')::text,true);
+ IF public.is_chat_member(g,b) IS NOT TRUE OR result->>'log' IS NULL THEN RAISE EXCEPTION 'approval failed'; END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'session_id',x,'role','authenticated')::text,true);
+ PERFORM public.device_check('approve',code);
+ BEGIN PERFORM public.device_check('approve',code);RAISE EXCEPTION 'replay';EXCEPTION WHEN raise_exception THEN IF sqlerrm<>'Invalid code' THEN RAISE; END IF;END;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'session_id',y,'role','authenticated')::text,true);
+ IF public.voz_session_state()<>'ok' THEN RAISE EXCEPTION 'still gated'; END IF;
+ DELETE FROM public.chat_members WHERE chat_id=g AND user_id=b;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',b,'session_id',z,'role','authenticated')::text,true);
+ IF public.is_chat_member(g,b) THEN RAISE EXCEPTION 'still member';END IF;
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',a,'session_id',y,'role','authenticated')::text,true);
+ DELETE FROM auth.sessions WHERE id=y AND user_id=a;
+ IF public.voz_session_state()<>'expired' THEN RAISE EXCEPTION 'not revoked'; END IF;
+END;
+$test$;
+ROLLBACK;

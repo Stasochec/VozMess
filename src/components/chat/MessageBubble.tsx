@@ -82,6 +82,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   const [mediaFailed, setMediaFailed] = useState(false);
   const fontSize = useSettingsStore(state => state.fontSize);
   const mediaRef = useRef<HTMLDivElement>(null);
+  const saver=useSettingsStore(s=>s.saveData)
+  const [manual,load]=useState(false)
+  const paused=saver&&!manual
   const [nearMedia, setNearMedia] = useState(false);
   const premium = useAuthStore(state => canUseCustomEmoji(state.profile));
   const gif = message.gif && validGif(message.gif) ? message.gif : null;
@@ -96,7 +99,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   }, [mediaSource]);
 
   useEffect(() => {
-    if (!mediaSource || !nearMedia) return;
+    if (paused || !mediaSource || !nearMedia) return;
     let cancelled = false;
     const refresh = () => {
       void resolveMediaUrl(mediaSource, message.expires_at).then(url => {
@@ -106,7 +109,7 @@ export const MessageBubble = React.memo(function MessageBubble({
     refresh();
     const timer = gif ? undefined : setInterval(refresh, 5 * 60 * 1000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [mediaSource, message.expires_at, nearMedia, gif]);
+  }, [mediaSource, message.expires_at, nearMedia, gif,paused]);
 
   const isOutgoing = message.sender_id === currentUserId;
   const ttl = getRemainingTTL(message.expires_at, message.created_at);
@@ -291,7 +294,7 @@ export const MessageBubble = React.memo(function MessageBubble({
             className="mb-2 rounded-xl overflow-hidden cursor-pointer relative group/img bg-black/5 dark:bg-black/25 max-w-full"
             title="Открыть вложение"
           >
-            {message.media_type === 'file' ? (
+            {paused?<button type="button" className="p-4 text-sm" onClick={e=>{e.stopPropagation();load(true)}}>Загрузить {message.media_name|| (gif?'GIF':'фото')} {message.media_size?formatFileSize(message.media_size):''}</button>:message.media_type === 'file' ? (
               <div className="p-3 flex items-center gap-2.5 bg-black/10 dark:bg-black/30 rounded-xl hover:bg-black/20 transition-colors">
                 <FileText className="w-6 h-6 text-[#FF7A00]" />
                 <div className="min-w-0">

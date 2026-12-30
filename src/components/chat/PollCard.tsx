@@ -121,10 +121,12 @@ export function PollCard({
 }
 
 export function CreatePoll({
+  topic,
   chatId,
   onClose,
   onCreated,
 }: {
+  topic?: string;
   chatId: string;
   onClose: () => void;
   onCreated: () => void;
@@ -153,6 +155,7 @@ export function CreatePoll({
             if (!question.trim() || choices.includes('') || new Set(choices).size !== choices.length)
               throw Error('Заполните вопрос и укажите разные варианты.');
             await sendEncrypted(chatId, useAuthStore.getState().user!.id, {
+              topic,
               text: question.trim(),
               options: choices,
             });

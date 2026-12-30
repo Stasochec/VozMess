@@ -18,14 +18,14 @@ export function look(p?: Profile | null) {
   return plus(p) && p?.plus_style ? p.plus_style : baseLook;
 }
 export function PlusStatus({ profile }: { profile?: Profile | null }) {
-  const { status, until } = look(profile);
-  const [, tick] = useState(0);
+  const { status, until, starts = 0 } = look(profile);
+  const [rev, tick] = useState(0);
   useEffect(() => {
     if (!status || until <= Date.now()) return;
-    const id = setTimeout(() => tick((n) => n + 1), until - Date.now() + 50);
+    const id = setTimeout(() => tick((n) => n + 1), (starts > Date.now() ? starts : until) - Date.now() + 50);
     return () => clearTimeout(id);
-  }, [until, status]);
-  return status && until > Date.now() ? (
+  }, [until, status, starts, rev]);
+  return status && starts <= Date.now() && until > Date.now() ? (
     <span className="status-emoji" title={'До ' + new Date(until).toLocaleString('ru-RU')}>
       {status}
     </span>

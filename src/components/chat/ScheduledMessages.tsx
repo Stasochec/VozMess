@@ -4,7 +4,8 @@ import { supabase } from '@/lib/supabase';
 import { messagePreview } from '@/lib/messagePreview';
 
 import { identity } from '@/lib/deviceIdentity';
-import { decryptSecureContent } from '@/lib/secureCrypto';
+import { record } from '@/lib/deviceVault';
+import { decryptSecureContent, encryptSecureContent, type SecureRow } from '@/lib/secureCrypto';
 import { sendEncrypted } from '@/lib/encryptedMessages';
 import { useAuthStore } from '@/store/useAuthStore';
 interface ScheduledText {
@@ -23,6 +24,8 @@ function defaultDate() {
 export default function ScheduledMessages({
   chatId,
   content,
+  restore,
+  topic,
   canSchedule,
   canSendSilent,
   onClose,
@@ -31,12 +34,86 @@ export default function ScheduledMessages({
 }: {
   chatId: string;
   content: string;
+  restore?: (text: string) => void;
+  topic?: string;
   canSchedule: boolean;
   canSendSilent: boolean;
   onClose: () => void;
   onScheduled: () => void;
   onSilent: () => void;
 }) {
+  const uid = useAuthStore((s) => s.user?.id);
+  const shelf = 'posts:' + uid + ':' + chatId;
+  const [loaded, ready] = useState(false);
+  const [posts, show] = useState<{ row: SecureRow; text: string }[]>([]);
+  useEffect(() => {
+    if (!restore || !uid) return;
+    let live = true;
+    void (async () => {
+      const saved = await record<SecureRow[]>(shelf);
+      if (!saved?.length) {
+        if (live) ready(true);
+        return;
+      }
+      const key = await identity(uid);
+      const drafts = await Promise.all(
+        saved.map(async (row) => ({
+          row,
+          text: (await decryptSecureContent(row, key, key.getFingerprint())).text,
+        })),
+      );
+      if (live) {
+        show(drafts);
+        ready(true);
+      }
+    })().catch(() => {
+      if (live) setError('Не удалось открыть черновики на устройстве.');
+    });
+    return () => {
+      live = false;
+    };
+  }, [shelf]);
+  async function updateDrafts(remove?: string) {
+    if (!uid || busy || !loaded) return;
+    setBusy(true);
+    try {
+      const next = posts.filter((p) => p.row.id !== remove);
+      if (!remove) {
+        const key = await identity(uid),
+          id = crypto.randomUUID(),
+          recipients = [uid];
+        const ciphertext = await encryptSecureContent(
+          { version: 1, id, chatId, senderId: uid, recipients, text: content },
+          [key.toPublic()],
+          key,
+        );
+        next.unshift({
+          text: content,
+          row: {
+            id,
+            chat_id: chatId,
+            sender_id: uid,
+            created_at: new Date().toISOString(),
+            expires_at: '',
+            recipients,
+            ciphertext,
+            sender_key: key.toPublic().armor(),
+            media_url: null,
+          },
+        });
+      }
+      await record(
+        shelf,
+        next.map((p) => p.row),
+      );
+      show(next);
+      if (!remove) onScheduled();
+    } catch {
+      setError('Не удалось обновить черновики.');
+    } finally {
+      setBusy(false);
+    }
+  }
   const [rows, setRows] = useState<ScheduledText[]>([]);
   const [date, setDate] = useState(defaultDate);
   const [silent, setSilent] = useState(false);
@@ -101,6 +178,7 @@ export default function ScheduledMessages({
       await sendEncrypted(chatId, useAuthStore.getState().user!.id, {
         id: requestId.current,
         text: content.trim(),
+        topic,
         silent,
         deliver: deliverAt.toISOString(),
       });
@@ -136,6 +214,39 @@ export default function ScheduledMessages({
             <X size={20} />
           </button>
         </header>
+        {restore && (
+          <section className="vx-panel">
+            <strong>Мои черновики на этом устройстве</strong>
+            {posts.map((p) => (
+              <div key={p.row.id} className="flex gap-3">
+                <button
+                  className="truncate !shrink text-left flex-1"
+                  onClick={() => {
+                    if (!content.trim() || confirm('Заменить текст в поле ввода?')) {
+                      restore(p.text);
+                      onClose();
+                    }
+                  }}
+                >
+                  {p.text}
+                </button>
+                <button
+                  disabled={busy}
+                  aria-label="Удалить черновик"
+                  onClick={() => void updateDrafts(p.row.id)}
+                >
+                  <Trash2 size={17} />
+                </button>
+              </div>
+            ))}
+            <button
+              disabled={!loaded || busy || !canSchedule || posts.length >= 30}
+              onClick={() => void updateDrafts()}
+            >
+              Сохранить текст в черновики
+            </button>
+          </section>
+        )}
         {canSendSilent && (
           <button
             type="button"

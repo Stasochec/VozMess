@@ -41,8 +41,10 @@ export interface SecureContent {
   quote?: string;
   edit?: string;
   effect?: string;
+  topic?: string;
+  album?: string;
   options?: string[];
-  vote?: {target:string;choice:number};
+  vote?: { target: string; choice: number };
   comment?: string;
   mime?: string;
   forwarded?: string;
@@ -67,6 +69,20 @@ export async function unlockSecureIdentity(armoredKey: string, passphrase: strin
   return decryptKey({ privateKey: key, passphrase });
 }
 
+// Cache parsing only. Check the pinned fingerprint and signature on every message.
+const senders = new Map<string, ReturnType<typeof readKey>>();
+function senderKey(armoredKey: string) {
+  const cached = senders.get(armoredKey);
+  if (cached) return cached;
+  const parsed = readKey({ armoredKey });
+  if (armoredKey.length <= 16000 && armoredKey.startsWith('-----BEGIN PGP PUBLIC KEY BLOCK-----')) {
+    if (senders.size >= 64) senders.delete(senders.keys().next().value!);
+    senders.set(armoredKey, parsed);
+    void parsed.catch(() => senders.delete(armoredKey));
+  }
+  return parsed;
+}
+
 export async function verifiedRecipientKeys(
   roster: SecureRecipient[],
   ownId: string,
@@ -80,7 +96,7 @@ export async function verifiedRecipientKeys(
   for (const recipient of roster) {
     if (!recipient.public_key || !recipient.fingerprint)
       throw new Error('У каждого участника должен быть открыт доступ к защищённой переписке.');
-    const key = await readKey({ armoredKey: recipient.public_key });
+    const key = await senderKey(recipient.public_key);
     if (key.isPrivate() || fingerprints.has(key.getFingerprint()))
       throw new Error('Проверьте уникальность ключей участников.');
     fingerprints.add(key.getFingerprint());
@@ -106,7 +122,7 @@ export async function decryptSecureContent(
   own: PrivateKey,
   expectedFingerprint: string,
 ): Promise<SecureContent> {
-  const sender = await readKey({ armoredKey: row.sender_key });
+  const sender = await senderKey(row.sender_key);
   if (!expectedFingerprint || sender.getFingerprint() !== expectedFingerprint)
     throw new Error('Отпечаток ключа отправителя не подтверждён.');
   const result = await decrypt({
@@ -130,9 +146,28 @@ export async function decryptSecureContent(
     JSON.stringify([...content.recipients].sort()) !== JSON.stringify([...row.recipients].sort())
   )
     throw new Error('Сообщение повреждено.');
-  if (content.options && (!Array.isArray(content.options)||content.options.length<2||content.options.length>10||content.options.some(o=>typeof o!=='string'||o.length>100))) throw Error('Некорректные варианты опроса.');
-  if (content.vote && (typeof content.vote.target!=='string'||!Number.isInteger(content.vote.choice))) throw Error('Некорректный голос.');
-  if ([content.comment,content.reply,content.quote,content.edit,content.mime,content.forwarded].some(value=>value!==undefined&&typeof value!=='string')) throw Error('Повреждены данные сообщения.');
+  if (
+    (content.topic !== undefined && (typeof content.topic !== 'string' || content.topic.length > 48)) ||
+    (content.album !== undefined &&
+      (typeof content.album !== 'string' || !/^[\da-f-]{36}$/i.test(content.album)))
+  )
+    throw Error('Некорректная тема или альбом.');
+  if (
+    content.options &&
+    (!Array.isArray(content.options) ||
+      content.options.length < 2 ||
+      content.options.length > 10 ||
+      content.options.some((o) => typeof o !== 'string' || o.length > 100))
+  )
+    throw Error('Некорректные варианты опроса.');
+  if (content.vote && (typeof content.vote.target !== 'string' || !Number.isInteger(content.vote.choice)))
+    throw Error('Некорректный голос.');
+  if (
+    [content.comment, content.reply, content.quote, content.edit, content.mime, content.forwarded].some(
+      (value) => value !== undefined && typeof value !== 'string',
+    )
+  )
+    throw Error('Повреждены данные сообщения.');
   if (
     content.attachment &&
     (!row.media_url ||
@@ -180,7 +215,7 @@ export async function decryptSecureFile(
 ) {
   if (!content.attachment || (await sha256(bytes)) !== content.attachment.hash)
     throw new Error('Вложение повреждено.');
-  const sender = await readKey({ armoredKey: row.sender_key });
+  const sender = await senderKey(row.sender_key);
   if (sender.getFingerprint() !== expectedFingerprint) throw new Error('Ключ отправителя изменён.');
   const result = await decrypt({
     message: await readMessage({ binaryMessage: bytes }),

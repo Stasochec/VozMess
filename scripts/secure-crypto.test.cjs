@@ -47,10 +47,14 @@ test('signed group messages and encrypted attachments open only with recipient k
     senderId: 'alice',
     recipients: ['alice', 'bob', 'carol'],
     text: 'личное сообщение 😎',
+    album: '667229a4-08c3-4bdc-820a-448b597f4dd2',
+    topic: 'Закрытая тема',
     attachment: attachment.metadata,
   };
   const ciphertext = await crypto.encryptSecureContent(payload, recipients, alice);
   assert.ok(!ciphertext.includes(payload.text));
+  assert.ok(!ciphertext.includes(payload.topic));
+  assert.ok(!ciphertext.includes(payload.album));
   const row = {
     id: payload.id,
     chat_id: payload.chatId,
