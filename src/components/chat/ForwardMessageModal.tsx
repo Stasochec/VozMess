@@ -1,3 +1,4 @@
+import {NEWS_ID} from '@/lib/news'
 import {sendEncrypted} from '@/lib/encryptedMessages';
 import {resolveMediaUrl} from '@/lib/storage';
 import { messagePreview } from '@/lib/messagePreview';
@@ -18,7 +19,7 @@ export function ForwardMessageModal({ messages, onClose, onSuccess }: { messages
   const requests = useRef(new Map<string, { id: string; path?: string; uploaded: boolean }>());
   const forwarding = useRef(false);
   const userId = useAuthStore(state => state.user?.id);
-  const targetChats = chats.filter(chat => chat.type !== 'channel' || chat.my_role === 'owner' || chat.my_role === 'admin');
+  const targetChats = chats.filter(chat => chat.id!==NEWS_ID && (chat.type !== 'channel' || chat.my_role === 'owner' || chat.my_role === 'admin'));
   const saved = targetChats.find(chat => chat.is_saved);
   const query = search.trim().toLocaleLowerCase();
 

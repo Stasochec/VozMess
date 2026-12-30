@@ -1,4 +1,4 @@
-import { openContent, warmContent, prepareWorker } from '@/lib/secureRuntime';
+import { keepPackets, getPackets, openContent, warmContent, prepareWorker } from '@/lib/secureRuntime';
 import { useEffect, useState, useMemo, useRef } from 'react';
 import type { PrivateKey } from 'openpgp';
 import { supabase } from '@/lib/supabase';
@@ -16,14 +16,24 @@ import type { Message } from '@/types';
 import { decryptSecureContent } from '@/lib/secureCrypto';
 import type { SecureRecipient } from '@/lib/secureCrypto';
 
-function fetchPayloads(chunk: Message[]) {
-  return supabase
+async function fetchPayloads(chunk: Message[], user: string) {
+  const ready = chunk.flatMap((m) => getPackets(user, m.id));
+  const have = new Set(ready.map((r) => r.message_id));
+  const missing = chunk.filter((m) => !have.has(m.id));
+  if (!missing.length || !navigator.onLine) return { data: ready, error: null };
+  const { data, error } = await supabase
     .from('secure_message_payloads')
     .select('message_id,ciphertext,sender_key,recipients')
     .in(
       'message_id',
-      chunk.map((m) => m.id),
+      missing.map((m) => m.id),
     );
+  if (!error)
+    for (const row of data || []) {
+      const m = missing.find((m) => m.id === row.message_id);
+      if (m) keepPackets(user, m.id, [row], m.expires_at);
+    }
+  return { data: ready.concat(data || []), error };
 }
 
 export function useEncryptedChat(user: string, chat: string | null, raw: Message[]) {
@@ -96,7 +106,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
       const [own, info, preload] = await Promise.all([
         ownTask,
         infoTask,
-        first.length ? fetchPayloads(first) : null,
+        first.length ? fetchPayloads(first, user) : null,
       ]);
       if (!live) return;
       setMembers(info.members);
@@ -112,7 +122,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
       for (let i = -60; i < rest.length && live; i += 60) {
         if (i < 0 && !preload) continue;
         const chunk = i < 0 ? missing.filter((m) => prefetched.has(m.id)) : rest.slice(i, i + 60);
-        const { data, error } = i < 0 ? preload! : await fetchPayloads(chunk);
+        const { data, error } = i < 0 ? preload! : await fetchPayloads(chunk, user);
         if (error) throw Error('Не удалось загрузить сообщения. Откройте «Сквозное шифрование».');
         const indexed = new Map(data?.map((p) => [p.message_id, p]));
         for (let j = 0; j < chunk.length; j += 8) {
@@ -120,7 +130,10 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
             chunk.slice(j, j + 8).map(async (m) => {
               if (!live) return;
               const payload = indexed.get(m.id);
-              if (!payload) return;
+              if (!payload) {
+                if (!navigator.onLine) setIssue('Часть переписки загрузится при подключении.');
+                return;
+              }
               try {
                 const item = await decode(
                   { ...m, ...payload, media_url: m.media_url ?? null },
@@ -186,18 +199,30 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
     const refresh = async () => {
       const seq = ++request;
       const next = new Map<string, Activity>();
+      const online = navigator.onLine;
+      const expiry = new Map(raw.map((m) => [m.id, m.expires_at]));
       for (let i = 0; i < ids.length; i += 60) {
+        const batch = ids.slice(i, i + 60);
+        const local = online ? [] : batch.flatMap((id) => getPackets(user, 'event:' + id));
+        const downloaded = new Map<string, typeof local>();
         for (let offset = 0; live && seq === request; offset += 100) {
-          const { data, error } = await supabase
-            .from('encrypted_activity')
-            .select('*')
-            .in('target', ids.slice(i, i + 60))
-            .order('created_at')
-            .order('id')
-            .range(offset, offset + 99);
+          const { data, error } = online
+            ? await supabase
+                .from('encrypted_activity')
+                .select('*')
+                .in('target', batch)
+                .order('created_at')
+                .order('id')
+                .range(offset, offset + 99)
+            : { data: local.slice(offset, offset + 100), error: null };
           if (error || !live || seq !== request) return;
           for (const row of data) {
             if (!live || seq !== request) return;
+            if (online) {
+              const group = downloaded.get(row.target) || [];
+              group.push(row);
+              downloaded.set(row.target, group);
+            }
             const existing = activity.current.get(row.id);
             if (existing) {
               next.set(row.id, existing);
@@ -227,6 +252,9 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
           }
           if (data.length < 100) break;
         }
+        if (online)
+          for (const id of batch)
+            keepPackets(user, 'event:' + id, downloaded.get(id) || [], expiry.get(id) || '');
       }
       if (live && seq === request) {
         activity.current = next;
@@ -242,7 +270,7 @@ export function useEncryptedChat(user: string, chat: string | null, raw: Message
     update();
     refreshActivity.current = { ids: new Set(ids), update };
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') update();
+      if (navigator.onLine && document.visibilityState === 'visible') update();
     }, 60000);
     return () => {
       live = false;

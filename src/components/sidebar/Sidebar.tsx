@@ -1,3 +1,5 @@
+import {NEWS_ID} from '@/lib/news'
+import {BadgeCheck as NewsMark} from 'lucide-react'
 import {canUseCustomEmoji} from '@/lib/customEmoji'
 import {look,PlusStatus,useExtras} from '@/lib/plus'
 import type {ChatFolder as Folder} from '@/store/useSettingsStore'
@@ -245,7 +247,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div key={chat.id} className="dialog-row" data-active={isActive} onContextMenu={e => { e.preventDefault(); openMenu(chat.id); }}>
                 <div className="dialog-main relative isolate">
                 <button type="button" className="absolute inset-0 z-10 rounded-lg" aria-label={`Открыть чат ${name}`} aria-current={isActive ? 'true' : undefined} onClick={() => setActiveChatId(chat.id)} />
-                {chat.is_saved ? <div className="w-12 h-12 shrink-0 rounded-full grid place-items-center bg-orange-500 text-white"><Bookmark className="w-5 h-5" /></div> : <Avatar
+                {chat.id===NEWS_ID?<div className="w-12 h-12 shrink-0 grid place-items-center"><Logo size={46} variant="icon-only"/></div>:chat.is_saved ? <div className="w-12 h-12 shrink-0 rounded-full grid place-items-center bg-orange-500 text-white"><Bookmark className="w-5 h-5" /></div> : <Avatar
                   name={name}
                   profile={chat.other_user} src={avatarSrc}
                   size="md"
@@ -263,7 +265,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {name}
                       </span>
                       {chatPreferences[chat.id]?.pinned_at && <Pin className="w-3 h-3 shrink-0 text-orange-500" />}
-                      {chat.type === 'channel' && <Megaphone className="w-3.5 h-3.5 shrink-0 text-orange-500" />}
+                      {chat.id===NEWS_ID?<span title="Официальный канал разработчика"><NewsMark aria-label="Официальный канал" size={18} className="fill-orange-500 text-white shrink-0"/></span>:chat.type === 'channel' && <Megaphone className="w-3.5 h-3.5 shrink-0 text-orange-500" />}
                       {chatPreferences[chat.id]?.muted && <BellOff className="w-3 h-3 shrink-0 text-zinc-400" />}
                       {chat.other_user && (
                         <><PlusStatus profile={chat.other_user}/><UserBadges variant={look(chat.other_user).badge}
@@ -295,7 +297,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <><span className="text-orange-500 font-semibold">{queued.delivery_status === "failed" ? "Ошибка: " : "Отправка: "}</span>{queued.content || "Вложение"}</>
                       ) : chat.last_message ? (
                         <>
-                          {chat.last_message.is_system ? (
+                          {chat.id===NEWS_ID?null:chat.last_message.is_system ? (
                             <span className="text-[#FF7A00] font-semibold mr-1">Объявление</span>
                           ) : chat.last_message.sender_id === profile?.id ? (
                             <span className="text-zinc-400">Вы: </span>
@@ -303,7 +305,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {chat.last_message.is_secure?<LastText key={chat.last_message.id} message={chat.last_message} account={profile?.id||''}/>:messagePreview(chat.last_message.content) || (chat.last_message.gif ? `GIF · ${chat.last_message.gif.title}` : chat.last_message.media_name) || (chat.last_message.media_type === 'image' ? 'Фото' : 'Вложение')}
                         </>
                       ) : (
-                        'Нет сообщений'
+                        chat.id===NEWS_ID?'Новости разработки и анонсы':'Нет сообщений'
                       )}
                     </p>
 

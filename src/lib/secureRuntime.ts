@@ -11,6 +11,51 @@ let worker: Worker | undefined,
 const tasks = new Map<number, { resolve: (v: SecureContent) => void; reject: () => void }>();
 const recent = new Map<string, { content: SecureContent; until: number; expected: string }>();
 const now = () => Date.now();
+
+// The history window survives chat switches within an authenticated tab. Keep
+// signed ciphertext, including edits, for it. Always re-check signatures on read.
+type Packet = {
+  ciphertext: string;
+  sender_key: string;
+  recipients: string[];
+  message_id?: string;
+  target?: string;
+};
+const packets = new Map<string, { rows: Packet[]; expires: number; size: number }>();
+let volume = 0;
+function forget(key: string) {
+  const item = packets.get(key);
+  if (item) {
+    volume -= item.size;
+    packets.delete(key);
+  }
+}
+export function keepPackets(user: string, key: string, rows: Packet[], expires: string) {
+  if (user !== useAuthStore.getState().user?.id) return;
+  const id = user + ':' + key;
+  forget(id);
+  const size = rows.reduce(
+    (n, item) => n + item.ciphertext.length + item.sender_key.length + item.recipients.length * 36 + 240,
+    0,
+  );
+  const end = Date.parse(expires);
+  if (!size || size > 512 * 1024 || !Number.isFinite(end) || end <= now()) return;
+  while (volume + size > 6 * 1024 * 1024 || packets.size >= 900) forget(packets.keys().next().value!);
+  packets.set(id, { rows, expires: end, size });
+  volume += size;
+}
+export function getPackets(user: string, key: string) {
+  const id = user + ':' + key;
+  const item = packets.get(id);
+  if (!item || user !== useAuthStore.getState().user?.id) return [];
+  if (item.expires <= now()) {
+    forget(id);
+    return [];
+  }
+  packets.delete(id);
+  packets.set(id, item);
+  return item.rows;
+}
 function stop() {
   worker?.terminate();
   worker = undefined;
@@ -21,12 +66,15 @@ export function clearSecureRuntime() {
   generation++;
   stop();
   recent.clear();
+  packets.clear();
+  volume = 0;
   failed = false;
 }
 useAuthStore.subscribe((state, old) => {
   if (state.user?.id !== old.user?.id) clearSecureRuntime();
 });
 function prune() {
+  for (const [id, item] of packets) if (item.expires <= now()) forget(id);
   for (const [id, v] of recent) if (v.until <= now()) recent.delete(id);
 }
 setInterval(prune, 60000);

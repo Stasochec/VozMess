@@ -595,6 +595,10 @@ export const useChatStore = create<ChatState>((set, get) => {
       const version = sessionVersion;
       if (!belongsToSession(accountId, version)) return;
       const before = get().history[chatId] || [];
+      if (encryptedSession && !navigator.onLine) {
+        if(get().activeChatId===chatId)set({isLoadingMessages:false,loadingOlder:false,error:before.length&&!older?null:'История загрузится после подключения к сети.'});
+        return;
+      }
       if (older && (get().activeChatId !== chatId || !get().hasOlder[chatId] || get().loadingOlder || get().isLoadingMessages)) return;
       if (older) set({ loadingOlder: true });
       const request = (historyRequests[chatId] || 0) + 1;
@@ -662,7 +666,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     markChatRead: async (chatId, messageId) => {
       const accountId = get().accountId;
       const version = sessionVersion;
-      if (!belongsToSession(accountId, version) || get().activeChatId !== chatId ||
+      if (!navigator.onLine || !belongsToSession(accountId, version) || get().activeChatId !== chatId ||
         document.visibilityState !== 'visible' || !document.hasFocus()) return false;
       let result = messageId
         ? await supabase.rpc('mark_chat_read_through', { p_chat_id: chatId, p_message_id: messageId })

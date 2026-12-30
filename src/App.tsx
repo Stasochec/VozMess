@@ -1,3 +1,4 @@
+import {NEWS_ID} from '@/lib/news'
 import './styles/five.css'
 import {PaneDivider,useDelivery} from './components/chat/Delivery'
 import {refreshExtras,clearExtras} from '@/lib/plus'
@@ -9,6 +10,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { Sidebar } from '@/components/sidebar/Sidebar';
 import { ChatArea } from '@/components/chat/ChatArea';
+const NewsChannel = lazy(() => import('./components/chat/NewsChannel'));
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { ConfigErrorScreen } from '@/components/ui/ConfigErrorScreen';
 import { Logo } from '@/components/ui/Logo';
@@ -224,12 +226,12 @@ function MessengerScreen() {
         <PaneDivider/>
         {/* Right Active Chat Pane */}
         <div className="chat-pane">
-          <ChatArea
+          {activeChatId===NEWS_ID?<Suspense fallback={<p className="m-auto text-secondary">Загрузка новостей…</p>}><NewsChannel user={user.id} onBack={()=>setActiveChatId(null)}/></Suspense>:<ChatArea
             key={user.id + ":" + (activeChatId || "empty")}
             onBack={() => setActiveChatId(null)}
             onOpenUserProfile={(user) => setSelectedUserProfile(user)}
             onOpenGroupProfile={(chat) => setSelectedGroupChat(chat)}
-          />
+          />}
         </div>
       </div>
 

@@ -57,6 +57,11 @@ export function identity(user: string) {
 }
 async function init(user: string) {
   assertAccount(user);
+  if (!navigator.onLine) {
+    const fp = JSON.parse(localStorage.getItem('vozduxan_secure_trust_' + user) || '{}')[user];
+    if (!fp) throw Error('Открой чат при подключении к сети для загрузки ключей.');
+    return localIdentity(user, fp);
+  }
   const { data, error } = await supabase
     .from('secure_user_keys')
     .select('fingerprint')
